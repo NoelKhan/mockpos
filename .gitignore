@@ -1,0 +1,19 @@
+node_modules/
+dist/
+web-build/
+.expo/
+expo-env.d.ts
+*.tsbuildinfo
+coverage/
+.env
+.env.*
+!.env.example
+**/data/*.db
+**/data/*.db-*
+.DS_Store
+*.log
+# Root repo ignores lockfiles; this project commits its own.
+!package-lock.json
+
+e2e/test-results/
+e2e/playwright-report/

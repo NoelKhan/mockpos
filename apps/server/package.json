@@ -1,0 +1,29 @@
+{
+  "name": "@mockpos/server",
+  "version": "0.2.0",
+  "private": true,
+  "description": "MockPOS API server (Fastify + SQLite).",
+  "type": "module",
+  "main": "dist/server.js",
+  "scripts": {
+    "dev": "tsx watch --env-file-if-exists=../../.env src/server.ts",
+    "start": "node dist/server.js",
+    "build": "tsup",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.5",
+    "tsup": "^8.5.1"
+  },
+  "dependencies": {
+    "@fastify/cors": "^11.3.1",
+    "@fastify/helmet": "^13.1.2",
+    "@fastify/jwt": "^10.2.4",
+    "@fastify/rate-limit": "^11.2.1",
+    "@fastify/static": "^10.1.5",
+    "@mockpos/core": "*",
+    "fastify": "^5.12.5",
+    "zod": "^4.6.5"
+  }
+}

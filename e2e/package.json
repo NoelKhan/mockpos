@@ -1,0 +1,13 @@
+{
+  "name": "@mockpos/e2e",
+  "version": "0.2.0",
+  "private": true,
+  "description": "Browser end-to-end tests (Playwright) against the built server + web app.",
+  "scripts": {
+    "test:e2e": "playwright test",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.64.0"
+  }
+}

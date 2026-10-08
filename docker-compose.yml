@@ -1,0 +1,45 @@
+# Two isolated environments from one image. Pick one with a profile:
+#   docker compose --profile staging    up --build   # http://localhost:4001  (demo data, safe to break)
+#   docker compose --profile production up --build   # http://localhost:4000  (real data, no demo staff)
+# Secrets come from .env (copy .env.example). Never commit .env.
+
+services:
+  mockpos-staging:
+    profiles: ['staging']
+    build:
+      context: .
+      args:
+        # The app has three flavours (development | preview | production); staging uses "preview".
+        APP_ENV: preview
+    image: mockpos:staging
+    ports: ['4001:4000']
+    environment:
+      APP_ENV: staging
+      JWT_SECRET: ${STAGING_JWT_SECRET:?set STAGING_JWT_SECRET in .env (32+ chars)}
+      SEED_DEMO: 'true'
+      DEFAULT_TIMEZONE: ${DEFAULT_TIMEZONE:-Australia/Sydney}
+      CORS_ORIGINS: ${STAGING_CORS_ORIGINS:-}
+    volumes: ['staging-data:/data']
+    restart: unless-stopped
+
+  mockpos-production:
+    profiles: ['production']
+    build:
+      context: .
+      args:
+        APP_ENV: production
+    image: mockpos:production
+    ports: ['4000:4000']
+    environment:
+      APP_ENV: production
+      JWT_SECRET: ${PRODUCTION_JWT_SECRET:?set PRODUCTION_JWT_SECRET in .env (32+ chars)}
+      SEED_DEMO: 'false'
+      SEED_MANAGER_PIN: ${PRODUCTION_MANAGER_PIN:-}
+      DEFAULT_TIMEZONE: ${DEFAULT_TIMEZONE:-Australia/Sydney}
+      CORS_ORIGINS: ${PRODUCTION_CORS_ORIGINS:-}
+    volumes: ['production-data:/data']
+    restart: unless-stopped
+
+volumes:
+  staging-data:
+  production-data:

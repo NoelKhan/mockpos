@@ -1,0 +1,50 @@
+{
+  "name": "mockpos-desktop",
+  "version": "0.1.0",
+  "private": true,
+  "description": "MockPOS desktop shell (Electron) wrapping the Expo web build.",
+  "main": "main.js",
+  "author": "Noel Khan",
+  "license": "MIT",
+  "scripts": {
+    "start": "electron .",
+    "start:dev": "MOCKPOS_URL=http://localhost:8081 electron .",
+    "copy-web": "rm -rf web && cp -R ../app/dist web",
+    "build:web": "npm --prefix ../.. run build:web && npm run copy-web",
+    "dist": "npm run build:web && electron-builder",
+    "dist:dir": "npm run build:web && electron-builder --dir"
+  },
+  "build": {
+    "appId": "com.noelkhan.mockpos.desktop",
+    "productName": "MockPOS",
+    "files": [
+      "main.js",
+      "web/**/*",
+      "package.json"
+    ],
+    "directories": {
+      "output": "release"
+    },
+    "mac": {
+      "category": "public.app-category.business",
+      "target": [
+        "dmg"
+      ]
+    },
+    "win": {
+      "target": [
+        "nsis"
+      ]
+    },
+    "linux": {
+      "target": [
+        "AppImage"
+      ],
+      "category": "Office"
+    }
+  },
+  "devDependencies": {
+    "electron": "^44.7.0",
+    "electron-builder": "^26.15.3"
+  }
+}

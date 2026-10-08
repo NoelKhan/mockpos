@@ -1,0 +1,163 @@
+import {
+  createMutex,
+  matchesOrderQuery,
+  type Collection,
+  type OrderCollection,
+  type OrderQuery,
+  type Repository,
+} from './repository';
+import type { Category, MenuItem, ModifierGroup, Order, Settings, Shift, Staff } from './types';
+
+/** Minimal async string store: AsyncStorage, localStorage, a file, or a Map. */
+export interface KeyValueStore {
+  getItem(key: string): Promise<string | null>;
+  setItem(key: string, value: string): Promise<void>;
+  removeItem(key: string): Promise<void>;
+}
+
+export class MemoryStore implements KeyValueStore {
+  private map = new Map<string, string>();
+  async getItem(key: string) {
+    return this.map.get(key) ?? null;
+  }
+  async setItem(key: string, value: string) {
+    this.map.set(key, value);
+  }
+  async removeItem(key: string) {
+    this.map.delete(key);
+  }
+}
+
+class JsonCollection<T extends { id: string }> implements Collection<T> {
+  protected cache: Map<string, T> | null = null;
+  private writing: Promise<void> = Promise.resolve();
+
+  constructor(
+    protected store: KeyValueStore,
+    private key: string,
+  ) {}
+
+  protected async load(): Promise<Map<string, T>> {
+    if (!this.cache) {
+      const raw = await this.store.getItem(this.key);
+      let parsed: T[];
+      try {
+        parsed = raw ? (JSON.parse(raw) as T[]) : [];
+      } catch {
+        parsed = []; // Corrupt blob: start clean instead of bricking the app.
+      }
+      this.cache = new Map(parsed.map((v) => [v.id, v]));
+    }
+    return this.cache;
+  }
+
+  private persist(): Promise<void> {
+    const snapshot = JSON.stringify([...(this.cache?.values() ?? [])]);
+    this.writing = this.writing.then(() => this.store.setItem(this.key, snapshot));
+    return this.writing;
+  }
+
+  async all() {
+    return [...(await this.load()).values()].map((v) => structuredCloneJson(v));
+  }
+  async get(id: string) {
+    const v = (await this.load()).get(id);
+    return v ? structuredCloneJson(v) : undefined;
+  }
+  async put(value: T) {
+    (await this.load()).set(value.id, structuredCloneJson(value));
+    await this.persist();
+  }
+  async remove(id: string) {
+    (await this.load()).delete(id);
+    await this.persist();
+  }
+  async clear() {
+    this.cache = new Map();
+    await this.persist();
+  }
+}
+
+class JsonOrderCollection extends JsonCollection<Order> implements OrderCollection {
+  async query(q: OrderQuery) {
+    const all = [...(await this.load()).values()]
+      .filter((o) => matchesOrderQuery(o, q))
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+    return all.slice(0, q.limit ?? all.length).map((o) => structuredCloneJson(o));
+  }
+}
+
+function structuredCloneJson<V>(value: V): V {
+  return JSON.parse(JSON.stringify(value)) as V;
+}
+
+/** Repository persisted through any KeyValueStore. Used by the mobile/web app and tests. */
+export class JsonStoreRepository implements Repository {
+  categories;
+  items;
+  modifierGroups;
+  orders;
+  staff;
+  shifts;
+  private run = createMutex();
+  private counters: Record<string, number> | null = null;
+  private all: { clear(): Promise<void> }[];
+
+  constructor(
+    private store: KeyValueStore,
+    private prefix = 'mockpos',
+  ) {
+    const k = (name: string) => `${prefix}:${name}`;
+    this.categories = new JsonCollection<Category>(store, k('categories'));
+    this.items = new JsonCollection<MenuItem>(store, k('items'));
+    this.modifierGroups = new JsonCollection<ModifierGroup>(store, k('modifierGroups'));
+    this.orders = new JsonOrderCollection(store, k('orders'));
+    this.staff = new JsonCollection<Staff>(store, k('staff'));
+    this.shifts = new JsonCollection<Shift>(store, k('shifts'));
+    this.all = [
+      this.categories,
+      this.items,
+      this.modifierGroups,
+      this.orders,
+      this.staff,
+      this.shifts,
+    ];
+  }
+
+  async getSettings() {
+    const raw = await this.store.getItem(`${this.prefix}:settings`);
+    return raw ? (JSON.parse(raw) as Settings) : undefined;
+  }
+
+  async setSettings(settings: Settings) {
+    await this.store.setItem(`${this.prefix}:settings`, JSON.stringify(settings));
+  }
+
+  async nextCounter(name: string) {
+    if (!this.counters) {
+      const raw = await this.store.getItem(`${this.prefix}:counters`);
+      this.counters = raw ? (JSON.parse(raw) as Record<string, number>) : {};
+    }
+    const next = (this.counters[name] ?? 0) + 1;
+    this.counters[name] = next;
+    await this.store.setItem(`${this.prefix}:counters`, JSON.stringify(this.counters));
+    return next;
+  }
+
+  transaction<T>(fn: () => Promise<T>) {
+    return this.run(fn);
+  }
+
+  async clear() {
+    await Promise.all(this.all.map((c) => c.clear()));
+    await this.store.removeItem(`${this.prefix}:settings`);
+    await this.store.removeItem(`${this.prefix}:counters`);
+    this.counters = {};
+  }
+}
+
+export class MemoryRepository extends JsonStoreRepository {
+  constructor() {
+    super(new MemoryStore());
+  }
+}

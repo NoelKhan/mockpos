@@ -1,0 +1,11 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "types": ["node"],
+    "lib": ["ES2023"],
+    "module": "ESNext",
+    "target": "ES2023"
+  },
+  "include": ["src", "tsup.config.ts"]
+}
