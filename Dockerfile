@@ -1,4 +1,4 @@
-// syntax=docker/dockerfile:1.7
+# syntax=docker/dockerfile:1.7
 # One image = API + the Expo web build served at "/". Build once per environment.
 #   docker build -t mockpos:staging --build-arg APP_ENV=staging .
 #   docker build -t mockpos:prod    --build-arg APP_ENV=production .
