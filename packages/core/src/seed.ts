@@ -42,7 +42,7 @@ export function defaultSettings(timezone = 'Australia/Sydney'): Settings {
     ],
     loyaltyEnabled: true,
     loyaltyStampsForReward: 10,
-    printerHost: '',
+    printerHost: 'virtual',
     printerPort: 9100,
   };
 }

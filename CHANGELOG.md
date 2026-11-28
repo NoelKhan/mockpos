@@ -2,6 +2,16 @@
 
 All notable changes to MockPOS. Versioning follows [SemVer](https://semver.org/).
 
+## [0.3.1] - 2026-11-29
+
+### Added
+
+- Table floor in the Orders tab: free tables start a dine-in order, tables with an unpaid tab open it and show what is due.
+
+### Changed
+
+- New installs print to the virtual printer by default, so the Thermal button works without setup.
+
 ## [0.3.0] - 2026-10-10
 
 Realism release: tax documents, refunds, stock, loyalty, printing and a scored training mode. Payments remain simulated; nothing connects to a real payment or tax system.

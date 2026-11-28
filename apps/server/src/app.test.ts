@@ -459,10 +459,11 @@ describe('v0.3 features over HTTP', () => {
   });
 
   describe('printing', () => {
-    it('refuses to print until a printer is configured, then uses the virtual printer', async () => {
+    it('refuses to print without a printer, then uses the virtual printer', async () => {
       const cashier = await client('2222');
       await cashier.openShift(0);
       const order = await sale(cashier, [{ itemId: 'item_croissant', quantity: 1 }]);
+      await (await client('1234')).updateSettings({ printerHost: '' });
       expect(await code(cashier.printDocument!({ kind: 'invoice', orderId: order.id }))).toBe(
         'CONFLICT',
       );

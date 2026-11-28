@@ -72,7 +72,7 @@ Pay by card using each test card and entry method. Over the contactless limit th
 
 ## Drill 14: end of day
 
-Open **Reports -> End-of-day (Z) report**. Reconcile takings, tax, refunds and drawer variance, check the invoice sequence has no gaps, then print it on the virtual printer (set the printer host to `virtual` in settings).
+Open **Reports -> End-of-day (Z) report**. Reconcile takings, tax, refunds and drawer variance, check the invoice sequence has no gaps, then print it on the virtual printer (the default printer host is `virtual`).
 
 ## Glossary
 

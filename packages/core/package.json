@@ -1,6 +1,6 @@
 {
   "name": "@mockpos/core",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "private": true,
   "description": "Shared POS domain logic: pricing, orders, invoices, engine, repositories, HTTP client.",
   "main": "src/index.ts",

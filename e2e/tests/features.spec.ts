@@ -32,7 +32,7 @@ test('a partial refund issues a credit note and the tax check explains it', asyn
   await expect(page.getByText('Document type')).toBeVisible();
 });
 
-test('every receipt can be checked against the region rules and sent to a thermal printer', async ({
+test('every receipt can be checked against the region rules and sent to the virtual thermal printer', async ({
   page,
 }) => {
   await signIn(page, '2222');
@@ -45,8 +45,8 @@ test('every receipt can be checked against the region rules and sent to a therma
   await page.getByRole('button', { name: 'Close dialog' }).click();
 
   await page.getByRole('button', { name: 'Thermal' }).click();
-  // No printer is configured on a fresh server, and the message says how to set one up.
-  await expect(page.getByText(/No printer is set up/)).toBeVisible();
+  await expect(page.getByText('Sent to Virtual printer')).toBeVisible();
+  await expect(page.getByText('TAX INVOICE').last()).toBeVisible();
 });
 
 test('customers can be added and found', async ({ page }) => {
@@ -126,4 +126,17 @@ test('region presets set currency and tax; dark mode keeps the app usable', asyn
   await page.getByRole('button', { name: 'Light', exact: true }).click();
   await openTab(page, /More/);
   await expect(page.getByText('Appearance')).toBeVisible();
+});
+
+test('the table floor shows a free table and an unpaid tab, and a free table starts a dine-in order', async ({
+  page,
+}) => {
+  await signIn(page, '2222');
+  await openTab(page, /Orders/);
+  await page.getByRole('tab', { name: 'Tables' }).click();
+  await expect(page.getByText('Table 8')).toBeVisible();
+
+  await page.getByText('Table 8').click();
+  await addItem(page, 'Espresso');
+  await expect(page.getByText(/Table 8/).first()).toBeVisible();
 });

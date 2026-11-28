@@ -1,6 +1,6 @@
 {
   "name": "mockpos",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "private": true,
   "description": "MockPOS - a cafe point-of-sale training system (mobile, tablet, desktop, web) with API server.",
   "workspaces": [
