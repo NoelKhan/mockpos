@@ -15,6 +15,19 @@ export const CategoryInputSchema = z.object({
   sortOrder: z.number().int().optional(),
 });
 
+export const RecipeLineSchema = z.object({
+  ingredientId: id,
+  quantity: z.number().positive().max(100_000),
+});
+
+export const IngredientInputSchema = z.object({
+  id: id.optional(),
+  name: z.string().trim().min(1, 'Name is required').max(40),
+  unit: z.string().trim().min(1, 'Unit is required').max(10),
+  stock: z.number().int().min(0).max(10_000_000).default(0),
+  parLevel: z.number().int().min(0).max(10_000_000).default(0),
+});
+
 export const ModifierInputSchema = z.object({
   id: id.optional(),
   name: z.string().trim().min(1, 'Option name is required').max(40),
@@ -23,6 +36,7 @@ export const ModifierInputSchema = z.object({
   available: z.boolean().default(true),
   stock: z.number().int().min(0).max(100_000).nullable().default(null),
   parLevel: z.number().int().min(0).max(100_000).default(0),
+  recipe: z.array(RecipeLineSchema).max(20).default([]),
 });
 
 export const ModifierGroupInputSchema = z.object({
@@ -50,6 +64,7 @@ export const ItemInputSchema = z.object({
   stock: z.number().int().min(0).max(100_000).nullable().default(null),
   parLevel: z.number().int().min(0).max(100_000).default(0),
   loyaltyStamp: z.boolean().default(false),
+  recipe: z.array(RecipeLineSchema).max(20).default([]),
 });
 
 export const DiscountSchema = z.object({
@@ -128,11 +143,11 @@ export const CustomerInputSchema = z.object({
 });
 
 export const StockAdjustSchema = z.object({
-  targetType: z.enum(['item', 'modifier']),
+  targetType: z.enum(['item', 'modifier', 'ingredient']),
   targetId: id,
   /** delivery adds, waste removes, count sets the exact amount. */
   mode: z.enum(['delivery', 'waste', 'count']),
-  quantity: z.number().int().min(0).max(100_000),
+  quantity: z.number().int().min(0).max(10_000_000),
   reason: z.string().trim().max(120).default(''),
 });
 
@@ -163,6 +178,19 @@ export const SettingsSchema = z.object({
       z.object({ label: z.string().trim().min(1).max(16), seats: z.number().int().min(1).max(30) }),
     )
     .max(60),
+  happyHours: z
+    .array(
+      z.object({
+        id: id,
+        name: z.string().trim().min(1).max(40),
+        days: z.array(z.number().int().min(0).max(6)).min(1).max(7),
+        start: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Use 24-hour HH:MM'),
+        end: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Use 24-hour HH:MM'),
+        percent: z.number().int().min(1).max(100),
+        categoryIds: z.array(id).max(30),
+      }),
+    )
+    .max(10),
   loyaltyEnabled: z.boolean(),
   loyaltyStampsForReward: z.number().int().min(1).max(50),
   printerHost: z.string().trim().max(120),
@@ -190,6 +218,7 @@ export const FulfillmentSchema = z.object({
   fulfillment: z.enum(['queued', 'preparing', 'ready', 'completed']),
 });
 
+export type IngredientInput = z.input<typeof IngredientInputSchema>;
 export type RefundInput = z.input<typeof RefundInputSchema>;
 export type CustomerInput = z.input<typeof CustomerInputSchema>;
 export type StockAdjustInput = z.input<typeof StockAdjustSchema>;

@@ -8,6 +8,7 @@ import { buildCreditNote, buildInvoice } from './invoice';
 import { normalizeGroup, normalizeItem, normalizeOrder, normalizeSettings } from './normalize';
 import { CASHIER_MAX_DISCOUNT_PERCENT, can, type Permission } from './permissions';
 import { buildOrderLine, computeTotals } from './pricing';
+import { activeHappyHour, priceHappyHour } from './promotions';
 import { planRefund } from './refunds';
 import { buildDailyReport, buildZReport } from './report';
 import type { Repository } from './repository';
@@ -518,7 +519,6 @@ export class PosEngine implements PosApi {
         reward = Math.min(...eligible.map((l) => l.lineTotal / l.quantity));
       }
 
-      const totals = computeTotals(lines, discount, settings, reward);
       const now = this.clock().toISOString();
 
       let base: Order | undefined;
@@ -531,6 +531,13 @@ export class PosEngine implements PosApi {
           throw new PosError('CONFLICT', 'Order has payments; refund them before editing');
         }
       }
+
+      // A tab keeps the happy-hour price from when it was opened.
+      const promo = priceHappyHour(
+        lines,
+        activeHappyHour(settings.happyHours, base?.createdAt ?? now, settings.timezone),
+      );
+      const totals = computeTotals(lines, discount, settings, reward + (promo?.amount ?? 0));
 
       const date = base?.businessDate ?? businessDate(now, settings.timezone);
       const order: Order = {
@@ -567,6 +574,7 @@ export class PosEngine implements PosApi {
             }
           : { name: '', taxId: '', email: '', address: '' },
         loyalty: { earned: 0, redeemed: reward > 0, rewardValue: reward },
+        promo,
         stockApplied: false,
         createdAt: base?.createdAt ?? now,
         updatedAt: now,

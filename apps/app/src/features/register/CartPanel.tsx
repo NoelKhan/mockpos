@@ -279,7 +279,13 @@ export function CartPanel({ catalog, settings }: Props) {
         {cart.discount && cart.discount.value > 0 ? (
           <Row
             left={<Badge label={discountLabel(cart.discount, money)} tone="success" />}
-            right={`-${money(Math.max(0, priced.totals.discount - priced.reward))}`}
+            right={`-${money(Math.max(0, priced.totals.discount - priced.reward - (priced.promo?.amount ?? 0)))}`}
+          />
+        ) : null}
+        {priced.promo ? (
+          <Row
+            left={<Badge label={`Happy hour: ${priced.promo.name}`} tone="info" />}
+            right={`-${money(priced.promo.amount)}`}
           />
         ) : null}
         {priced.reward > 0 ? (

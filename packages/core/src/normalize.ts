@@ -16,6 +16,7 @@ export function normalizeItem(raw: MenuItem): MenuItem {
     stock: raw.stock ?? null,
     parLevel: raw.parLevel ?? 0,
     loyaltyStamp: raw.loyaltyStamp ?? false,
+    recipe: raw.recipe ?? [],
   };
 }
 
@@ -26,6 +27,7 @@ export function normalizeGroup(raw: ModifierGroup): ModifierGroup {
       ...m,
       stock: m.stock ?? null,
       parLevel: m.parLevel ?? 0,
+      recipe: m.recipe ?? [],
     })),
   };
 }
@@ -67,6 +69,7 @@ export function normalizeOrder(raw: Order): Order {
     customerId: raw.customerId ?? null,
     buyer: raw.buyer ?? { name: '', taxId: '', email: '', address: '' },
     loyalty: raw.loyalty ?? { earned: 0, redeemed: false, rewardValue: 0 },
+    promo: raw.promo ?? null,
     stockApplied: raw.stockApplied ?? false,
   };
 }

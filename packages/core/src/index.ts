@@ -7,6 +7,7 @@ export * from './permissions';
 export * from './hash';
 export * from './schemas';
 export * from './pricing';
+export * from './promotions';
 export * from './invoice';
 export * from './report';
 export * from './seed';

@@ -40,6 +40,7 @@ export function defaultSettings(timezone = 'Australia/Sydney'): Settings {
       { label: '7', seats: 6 },
       { label: '8', seats: 6 },
     ],
+    happyHours: [],
     loyaltyEnabled: true,
     loyaltyStampsForReward: 10,
     printerHost: 'virtual',
@@ -71,6 +72,7 @@ function group(
       available: true,
       stock: null,
       parLevel: 0,
+      recipe: [],
     })),
   };
 }
@@ -206,6 +208,7 @@ export function createSeedData(timezone?: string): SeedData {
     sortOrder: ++order,
     stock: null,
     parLevel: 0,
+    recipe: [],
     loyaltyStamp:
       ['cat_coffee', 'cat_cold', 'cat_tea'].includes(categoryId) &&
       !['item_oj', 'item_water', 'item_babyccino', 'item_smoothie'].includes(id),

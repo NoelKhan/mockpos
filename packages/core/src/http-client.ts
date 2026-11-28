@@ -4,6 +4,7 @@ import { newId } from './ids';
 import type {
   CategoryInput,
   CustomerInput,
+  IngredientInput,
   ItemInput,
   ModifierGroupInput,
   OrderInput,
@@ -21,6 +22,7 @@ import type {
   Customer,
   DailyReport,
   Fulfillment,
+  Ingredient,
   Invoice,
   MenuItem,
   ModifierGroup,
@@ -303,6 +305,17 @@ export class HttpPosApi implements PosApi {
       : this.request<Customer>('POST', '/customers', input);
   }
 
+  getIngredients() {
+    return this.request<Ingredient[]>('GET', '/ingredients');
+  }
+  upsertIngredient(input: IngredientInput) {
+    return input.id
+      ? this.request<Ingredient>('PUT', `/ingredients/${input.id}`, input)
+      : this.request<Ingredient>('POST', '/ingredients', input);
+  }
+  async deleteIngredient(id: string) {
+    await this.request('DELETE', `/ingredients/${id}`);
+  }
   getInventory() {
     return this.request<InventoryView>('GET', '/inventory');
   }

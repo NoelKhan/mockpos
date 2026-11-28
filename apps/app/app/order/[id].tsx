@@ -149,6 +149,11 @@ function OrderDetail({ order }: { order: Order }) {
             {order.buyer.taxId && order.buyer.name ? ` (${order.buyer.taxId})` : ''}
           </AppText>
         ) : null}
+        {order.promo ? (
+          <AppText variant="caption" color={colors.info}>
+            Happy hour: {order.promo.name} ({order.promo.percent}% off, {money(order.promo.amount)})
+          </AppText>
+        ) : null}
         {order.loyalty.redeemed ? (
           <AppText variant="caption" color={colors.success}>
             Loyalty reward used: {money(order.loyalty.rewardValue)} off

@@ -25,11 +25,16 @@ export function buildInvoice(order: Order, settings: Settings): Invoice {
   const d = order.discount;
   const rewardNote =
     order.loyalty.redeemed && order.loyalty.rewardValue > 0 ? 'Loyalty reward' : '';
+  const promoNote = order.promo ? `Happy hour: ${order.promo.name}` : '';
   const discountLabel =
-    !d && !rewardNote
+    !d && !rewardNote && !promoNote
       ? ''
       : `Discount${d && d.type === 'percent' ? ` (${d.value}%)` : ''}${
-          d?.reason ? ` - ${d.reason}` : rewardNote ? ` - ${rewardNote}` : ''
+          d?.reason
+            ? ` - ${d.reason}`
+            : rewardNote || promoNote
+              ? ` - ${rewardNote || promoNote}`
+              : ''
         }`;
 
   return {

@@ -2,6 +2,7 @@ import type {
   Category,
   Customer,
   Fulfillment,
+  Ingredient,
   MenuItem,
   ModifierGroup,
   Order,
@@ -43,6 +44,7 @@ export interface Repository {
   shifts: Collection<Shift>;
   customers: Collection<Customer>;
   stockMovements: Collection<StockMovement>;
+  ingredients: Collection<Ingredient>;
   getSettings(): Promise<Settings | undefined>;
   setSettings(settings: Settings): Promise<void>;
   /** Atomically increments and returns the next value for a named counter. */

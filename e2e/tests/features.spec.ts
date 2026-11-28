@@ -140,3 +140,34 @@ test('the table floor shows a free table and an unpaid tab, and a free table sta
   await addItem(page, 'Espresso');
   await expect(page.getByText(/Table 8/).first()).toBeVisible();
 });
+
+test('a happy hour set in settings discounts drinks at the register', async ({ page, request }) => {
+  try {
+    await signIn(page, '1234');
+    await openTab(page, /More/);
+    await page.getByText('Business settings').click();
+    await page.getByRole('button', { name: 'Add happy hour' }).click();
+    await page.getByLabel('Name', { exact: true }).fill('All day e2e');
+    await page.getByRole('button', { name: 'Sat', exact: true }).click();
+    await page.getByRole('button', { name: 'Sun', exact: true }).click();
+    await page.getByLabel('From (24h)').fill('00:00');
+    await page.getByLabel('Until (24h)').fill('23:59');
+    await page.getByLabel('Percent off').fill('10');
+    await page.getByRole('button', { name: 'Save happy hour' }).click();
+    await page.getByRole('button', { name: 'Save settings' }).click();
+    await expect(page.getByText('Settings saved')).toBeVisible();
+
+    await page.goto('/');
+    await signIn(page, '2222');
+    await addItem(page, 'Espresso');
+    await expect(page.getByText('Happy hour: All day e2e')).toBeVisible();
+    await expect(page.getByText('Charge $3.42')).toBeVisible(); // 380 - 38
+  } finally {
+    const login = await request.post('/api/v1/auth/login', { data: { pin: '1234' } });
+    const { data } = (await login.json()) as { data: { token: string } };
+    await request.patch('/api/v1/settings', {
+      data: { happyHours: [] },
+      headers: { Authorization: `Bearer ${data.token}` },
+    });
+  }
+});

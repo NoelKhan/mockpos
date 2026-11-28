@@ -7,6 +7,7 @@ import {
   type Repository,
 } from './repository';
 import type {
+  Ingredient,
   Category,
   Customer,
   MenuItem,
@@ -111,6 +112,7 @@ export class JsonStoreRepository implements Repository {
   shifts;
   customers;
   stockMovements;
+  ingredients;
   private run = createMutex();
   private counters: Record<string, number> | null = null;
   private all: { clear(): Promise<void> }[];
@@ -128,6 +130,7 @@ export class JsonStoreRepository implements Repository {
     this.shifts = new JsonCollection<Shift>(store, k('shifts'));
     this.customers = new JsonCollection<Customer>(store, k('customers'));
     this.stockMovements = new JsonCollection<StockMovement>(store, k('stockMovements'));
+    this.ingredients = new JsonCollection<Ingredient>(store, k('ingredients'));
     this.all = [
       this.categories,
       this.items,
@@ -137,6 +140,7 @@ export class JsonStoreRepository implements Repository {
       this.shifts,
       this.customers,
       this.stockMovements,
+      this.ingredients,
     ];
   }
 

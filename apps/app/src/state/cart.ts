@@ -1,7 +1,9 @@
 import { create } from 'zustand';
 import {
+  activeHappyHour,
   buildOrderLine,
   computeTotals,
+  priceHappyHour,
   newId,
   type Catalog,
   type Customer,
@@ -9,6 +11,7 @@ import {
   type Order,
   type OrderInput,
   type OrderLine,
+  type OrderPromo,
   type OrderTotals,
   type OrderType,
   type Settings,
@@ -25,6 +28,8 @@ export interface CartLine {
 interface CartState {
   /** Set when the cart was loaded from an existing open order (editing it). */
   editingOrderId: string | null;
+  /** When the edited tab was opened: its happy-hour price is fixed at that time. */
+  openedAt: string | null;
   customer: Pick<Customer, 'id' | 'name' | 'stamps' | 'businessName' | 'taxId'> | null;
   redeemReward: boolean;
   type: OrderType;
@@ -53,6 +58,7 @@ const sameSelection = (a: string[], b: string[]) =>
 
 const EMPTY = {
   editingOrderId: null,
+  openedAt: null,
   customer: null,
   redeemReward: false,
   type: 'takeaway' as OrderType,
@@ -90,6 +96,7 @@ export const useCart = create<CartState>((set) => ({
   loadFromOrder: (o) =>
     set({
       editingOrderId: o.id,
+      openedAt: o.createdAt,
       customer: o.customerId
         ? {
             id: o.customerId,
@@ -120,15 +127,18 @@ export interface PricedCart {
   lines: { cart: CartLine; priced: OrderLine | null; problem: string | null }[];
   totals: OrderTotals;
   reward: number;
+  promo: OrderPromo | null;
   itemCount: number;
   valid: boolean;
 }
 
 /** Same pricing code the engine/server uses, so the on-screen total always matches the receipt. */
 export function priceCart(
-  cart: Pick<CartState, 'lines' | 'discount'> & Partial<Pick<CartState, 'redeemReward'>>,
+  cart: Pick<CartState, 'lines' | 'discount'> &
+    Partial<Pick<CartState, 'redeemReward' | 'openedAt'>>,
   catalog: Catalog,
-  settings: Pick<Settings, 'taxRate' | 'taxMode'>,
+  settings: Pick<Settings, 'taxRate' | 'taxMode'> &
+    Partial<Pick<Settings, 'happyHours' | 'timezone'>>,
 ): PricedCart {
   const lines = cart.lines.map((c) => {
     try {
@@ -152,10 +162,19 @@ export function priceCart(
   // A loyalty reward makes the cheapest eligible drink free (same rule the engine applies).
   const eligible = ok.filter((l) => l.loyaltyStamp).map((l) => l.lineTotal / l.quantity);
   const reward = cart.redeemReward && eligible.length > 0 ? Math.min(...eligible) : 0;
+  const promo = priceHappyHour(
+    ok,
+    activeHappyHour(
+      settings.happyHours,
+      cart.openedAt ?? new Date().toISOString(),
+      settings.timezone ?? 'UTC',
+    ),
+  );
   return {
     lines,
     reward,
-    totals: computeTotals(ok, discount, settings, reward),
+    promo,
+    totals: computeTotals(ok, discount, settings, reward + (promo?.amount ?? 0)),
     itemCount: cart.lines.reduce((n, l) => n + l.quantity, 0),
     valid: lines.length > 0 && lines.every((l) => !l.problem),
   };

@@ -1,6 +1,7 @@
 import type {
   CategoryInput,
   CustomerInput,
+  IngredientInput,
   ItemInput,
   ModifierGroupInput,
   OrderInput,
@@ -18,6 +19,7 @@ import type {
   Customer,
   DailyReport,
   Fulfillment,
+  Ingredient,
   Invoice,
   MenuItem,
   ModifierGroup,
@@ -88,6 +90,9 @@ export interface PosApi {
   listCustomers(search?: string): Promise<Customer[]>;
   upsertCustomer(input: CustomerInput): Promise<Customer>;
 
+  getIngredients(): Promise<Ingredient[]>;
+  upsertIngredient(input: IngredientInput): Promise<Ingredient>;
+  deleteIngredient(id: string): Promise<void>;
   getInventory(): Promise<InventoryView>;
   adjustStock(input: StockAdjustInput): Promise<StockMovement>;
 

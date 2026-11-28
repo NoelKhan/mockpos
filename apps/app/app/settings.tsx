@@ -4,17 +4,21 @@ import {
   REGION_PRESETS,
   TAX_ID_LABEL,
   validateTaxId,
+  type HappyHour,
   type Region,
   type Settings,
 } from '@mockpos/core';
-import { usePosMutation, useSettings } from '../src/hooks/queries';
+import { HappyHourSheet } from '../src/features/settings/HappyHourSheet';
+import { useCatalog, usePosMutation, useSettings } from '../src/hooks/queries';
 import { useFeedback } from '../src/ui/feedback';
-import { AppText, Button, Chip, TextField } from '../src/ui/components';
+import { AppText, Button, Card, Chip, TextField } from '../src/ui/components';
 import { usePos } from '../src/services/pos';
 import { PrinterPreviewSheet, usePrinter } from '../src/services/printing';
 import { QueryBoundary } from '../src/ui/QueryBoundary';
 import { space } from '../src/ui/theme';
 import { ToggleRow } from '../src/ui/ToggleRow';
+
+const DAY_NAMES = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
 export default function SettingsScreen() {
   const query = useSettings();
@@ -31,6 +35,8 @@ function SettingsForm({ initial }: { initial: Settings }) {
     printerPort: String(initial.printerPort),
   });
   const { api } = usePos();
+  const catalog = useCatalog();
+  const [editingRule, setEditingRule] = useState<HappyHour | null | undefined>(undefined);
   const printer = usePrinter();
   const { toastError } = useFeedback();
   const set = <K extends keyof typeof form>(key: K, value: (typeof form)[K]) =>
@@ -241,6 +247,52 @@ function SettingsForm({ initial }: { initial: Settings }) {
         hint="Payments are blocked until the till is opened."
         value={form.requireOpenShift}
         onChange={(v) => set('requireOpenShift', v)}
+      />
+
+      <AppText variant="label" style={{ marginTop: space.md }}>
+        Happy hours
+      </AppText>
+      <AppText variant="caption">
+        Automatic percent off during set hours. The price is fixed when an order is opened, and the
+        best matching rule applies (they do not stack with each other).
+      </AppText>
+      {form.happyHours.map((h) => (
+        <Card key={h.id} onPress={() => setEditingRule(h)} style={{ gap: 2 }}>
+          <AppText bold>
+            {h.name}: {h.percent}% off
+          </AppText>
+          <AppText variant="caption">
+            {h.days.map((d) => DAY_NAMES[d]).join(' ')} {h.start}-{h.end}
+          </AppText>
+        </Card>
+      ))}
+      <Button
+        title="Add happy hour"
+        variant="secondary"
+        icon="time-outline"
+        onPress={() => setEditingRule(null)}
+      />
+      <HappyHourSheet
+        rule={editingRule}
+        categories={catalog.data?.categories ?? []}
+        onClose={() => setEditingRule(undefined)}
+        onDelete={(id) => {
+          set(
+            'happyHours',
+            form.happyHours.filter((h) => h.id !== id),
+          );
+          setEditingRule(undefined);
+        }}
+        onSave={(rule) => {
+          const exists = form.happyHours.some((h) => h.id === rule.id);
+          set(
+            'happyHours',
+            exists
+              ? form.happyHours.map((h) => (h.id === rule.id ? rule : h))
+              : [...form.happyHours, rule],
+          );
+          setEditingRule(undefined);
+        }}
       />
 
       <AppText variant="label" style={{ marginTop: space.md }}>

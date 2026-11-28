@@ -36,6 +36,22 @@ export interface Category {
   sortOrder: number;
 }
 
+/** An ingredient used by recipes (milk, beans, cups). Stock is in `unit`s. */
+export interface Ingredient {
+  id: string;
+  name: string;
+  /** Free text shown next to quantities, e.g. ml, g, each. */
+  unit: string;
+  stock: number;
+  parLevel: number;
+}
+
+export interface RecipeLine {
+  ingredientId: string;
+  /** Amount of the ingredient used per unit sold. */
+  quantity: number;
+}
+
 export interface Modifier {
   id: string;
   name: string;
@@ -45,6 +61,8 @@ export interface Modifier {
   /** Units left; null means stock is not tracked. */
   stock: number | null;
   parLevel: number;
+  /** Ingredients used each time this option is chosen. */
+  recipe: RecipeLine[];
 }
 
 export interface ModifierGroup {
@@ -77,12 +95,33 @@ export interface MenuItem {
   parLevel: number;
   /** Counts towards the loyalty card (one stamp per unit). */
   loyaltyStamp: boolean;
+  /** Ingredients used per unit sold. */
+  recipe: RecipeLine[];
 }
 
 export interface Catalog {
   categories: Category[];
   items: MenuItem[];
   modifierGroups: ModifierGroup[];
+}
+
+export interface HappyHour {
+  id: string;
+  name: string;
+  /** 0 = Sunday ... 6 = Saturday. */
+  days: number[];
+  /** 24-hour HH:MM at the venue. An end before the start runs past midnight. */
+  start: string;
+  end: string;
+  percent: number;
+  /** Empty means every item. */
+  categoryIds: string[];
+}
+
+export interface OrderPromo {
+  name: string;
+  percent: number;
+  amount: Cents;
 }
 
 export interface Settings {
@@ -105,6 +144,7 @@ export interface Settings {
   /** Decides invoice wording and the compliance rules used by the validator. */
   region: Region;
   tables: { label: string; seats: number }[];
+  happyHours: HappyHour[];
   loyaltyEnabled: boolean;
   loyaltyStampsForReward: number;
   /** Network thermal printer (ESC/POS over TCP). Use "virtual" to simulate one. Empty disables. */
@@ -147,7 +187,7 @@ export interface CardDetails {
   pinVerified: boolean;
 }
 
-export type StockTarget = 'item' | 'modifier';
+export type StockTarget = 'item' | 'modifier' | 'ingredient';
 export type StockMovementType = 'sale' | 'delivery' | 'count' | 'waste' | 'refund';
 
 export interface StockMovement {
@@ -281,6 +321,8 @@ export interface Order {
   customerId: string | null;
   buyer: Buyer;
   loyalty: { earned: number; redeemed: boolean; rewardValue: Cents };
+  /** Happy-hour discount included in `totals.discount`. */
+  promo: OrderPromo | null;
   /** True once stock levels have been reduced for this order. */
   stockApplied: boolean;
   createdAt: string;
