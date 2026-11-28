@@ -3,14 +3,18 @@ import type { OrderFilter, PosApi } from './api';
 import { PosError } from './errors';
 import { defaultPinHasher, timingSafeEqualStr, type PinHasher } from './hash';
 import { newId } from './ids';
-import { buildInvoice } from './invoice';
+import { checkCompliance } from './compliance';
+import { buildCreditNote, buildInvoice } from './invoice';
+import { normalizeGroup, normalizeItem, normalizeOrder, normalizeSettings } from './normalize';
 import { CASHIER_MAX_DISCOUNT_PERCENT, can, type Permission } from './permissions';
 import { buildOrderLine, computeTotals } from './pricing';
-import { buildDailyReport } from './report';
+import { planRefund } from './refunds';
+import { buildDailyReport, buildZReport } from './report';
 import type { Repository } from './repository';
 import {
   CategoryInputSchema,
   CloseShiftSchema,
+  CustomerInputSchema,
   FulfillmentSchema,
   ItemInputSchema,
   LoginSchema,
@@ -19,33 +23,49 @@ import {
   OrderInputSchema,
   PaymentInputSchema,
   ReasonSchema,
+  RefundInputSchema,
   SettingsPatchSchema,
   SettingsSchema,
   StaffInputSchema,
+  StockAdjustSchema,
   type CategoryInput,
+  type CustomerInput,
   type ItemInput,
   type ModifierGroupInput,
   type OrderInput,
   type PaymentInput,
+  type RefundInput,
   type SettingsPatch,
   type StaffInput,
+  type StockAdjustInput,
 } from './schemas';
-import { DEMO_STAFF, createSeedData, defaultSettings } from './seed';
+import { DEMO_STAFF, createSeedData } from './seed';
+import {
+  adjustStock,
+  buildInventory,
+  deductForOrder,
+  restockRefund,
+  validateStock,
+  type InventoryView,
+} from './stock';
 import { businessDate } from './time';
 import {
   expectedCash,
   type Catalog,
   type Category,
+  type Customer,
   type Fulfillment,
   type MenuItem,
   type ModifierGroup,
   type Order,
+  type PickupBoard,
   type PublicStaff,
   type Role,
   type Session,
   type Settings,
   type Shift,
   type Staff,
+  type StockMovement,
 } from './types';
 
 export interface Actor {
@@ -187,6 +207,11 @@ export class PosEngine implements PosApi {
     return actor;
   }
 
+  /** Throws FORBIDDEN/UNAUTHORIZED unless the current user holds the permission. */
+  assertCan(permission: Permission): void {
+    this.require(permission);
+  }
+
   // ---------- catalog ----------
 
   async getCatalog(): Promise<Catalog> {
@@ -198,8 +223,8 @@ export class PosEngine implements PosApi {
     ]);
     return {
       categories: categories.sort(byOrder),
-      items: items.sort(byOrder),
-      modifierGroups: modifierGroups.sort(byOrder),
+      items: items.map(normalizeItem).sort(byOrder),
+      modifierGroups: modifierGroups.map(normalizeGroup).sort(byOrder),
     };
   }
 
@@ -251,8 +276,14 @@ export class PosEngine implements PosApi {
       }
       const existing = data.id ? await this.repo.items.get(data.id) : undefined;
       if (data.id && !existing) throw new PosError('NOT_FOUND', 'Item not found');
+      const prior = existing && normalizeItem(existing);
+      const given = input as Record<string, unknown>;
       const item: MenuItem = {
         ...data,
+        // Older clients don't send stock fields; keep what is already stored.
+        stock: 'stock' in given ? data.stock : (prior?.stock ?? null),
+        parLevel: 'parLevel' in given ? data.parLevel : (prior?.parLevel ?? 0),
+        loyaltyStamp: 'loyaltyStamp' in given ? data.loyaltyStamp : (prior?.loyaltyStamp ?? false),
         id: existing?.id ?? newId('item'),
         sortOrder:
           data.sortOrder ?? existing?.sortOrder ?? (await this.nextSort(this.repo.items.all())),
@@ -265,8 +296,15 @@ export class PosEngine implements PosApi {
   async setItemAvailability(id: string, available: boolean): Promise<MenuItem> {
     this.require('menu.availability');
     return this.repo.transaction(async () => {
-      const item = await this.repo.items.get(id);
-      if (!item) throw new PosError('NOT_FOUND', 'Item not found');
+      const raw = await this.repo.items.get(id);
+      if (!raw) throw new PosError('NOT_FOUND', 'Item not found');
+      const item = normalizeItem(raw);
+      if (available && item.stock !== null && item.stock <= 0) {
+        throw new PosError(
+          'CONFLICT',
+          `${item.name} has no stock. Receive a delivery or do a count first.`,
+        );
+      }
       const updated = { ...item, available };
       await this.repo.items.put(updated);
       return updated;
@@ -297,7 +335,16 @@ export class PosEngine implements PosApi {
           data.sortOrder ??
           existing?.sortOrder ??
           (await this.nextSort(this.repo.modifierGroups.all())),
-        modifiers: data.modifiers.map((m) => ({ ...m, id: m.id ?? newId('mod') })),
+        modifiers: data.modifiers.map((m, i) => {
+          const given = (input.modifiers?.[i] ?? {}) as Record<string, unknown>;
+          const prior = existing?.modifiers.find((x) => x.id === m.id);
+          return {
+            ...m,
+            id: m.id ?? newId('mod'),
+            stock: 'stock' in given ? m.stock : (prior?.stock ?? null),
+            parLevel: 'parLevel' in given ? m.parLevel : (prior?.parLevel ?? 0),
+          };
+        }),
       };
       await this.repo.modifierGroups.put(group);
       return group;
@@ -325,14 +372,14 @@ export class PosEngine implements PosApi {
 
   async getSettings(): Promise<Settings> {
     this.actor();
-    return (await this.repo.getSettings()) ?? defaultSettings(this.defaultTimezone);
+    return this.loadSettings();
   }
 
   async updateSettings(patch: SettingsPatch): Promise<Settings> {
     this.require('settings.edit');
     const partial = parse(SettingsPatchSchema, patch);
     return this.repo.transaction(async () => {
-      const current = (await this.repo.getSettings()) ?? defaultSettings(this.defaultTimezone);
+      const current = await this.loadSettings();
       const next = parse(SettingsSchema, { ...current, ...partial });
       await this.repo.setSettings(next);
       return next;
@@ -384,7 +431,18 @@ export class PosEngine implements PosApi {
   // ---------- orders ----------
 
   private async loadSettings(): Promise<Settings> {
-    return (await this.repo.getSettings()) ?? defaultSettings(this.defaultTimezone);
+    return normalizeSettings(await this.repo.getSettings(), this.defaultTimezone);
+  }
+
+  private async loadOrder(id: string): Promise<Order | undefined> {
+    const raw = await this.repo.orders.get(id);
+    return raw ? normalizeOrder(raw) : undefined;
+  }
+
+  private async mustLoadOrder(id: string): Promise<Order> {
+    const order = await this.loadOrder(id);
+    if (!order) throw new PosError('NOT_FOUND', 'Order not found');
+    return order;
   }
 
   async saveOrder(input: OrderInput): Promise<Order> {
@@ -409,20 +467,63 @@ export class PosEngine implements PosApi {
     }
 
     return this.repo.transaction(async () => {
-      const [items, categories, modifierGroups, settings] = await Promise.all([
+      const [rawItems, categories, rawGroups, settings] = await Promise.all([
         this.repo.items.all(),
         this.repo.categories.all(),
         this.repo.modifierGroups.all(),
         this.loadSettings(),
       ]);
-      const catalog: Catalog = { items, categories, modifierGroups };
+      const catalog: Catalog = {
+        items: rawItems.map(normalizeItem),
+        categories,
+        modifierGroups: rawGroups.map(normalizeGroup),
+      };
       const lines = data.lines.map((l) => buildOrderLine(l, catalog));
-      const totals = computeTotals(lines, discount, settings);
+      await validateStock(this.repo, lines);
+
+      let customer: Customer | undefined;
+      if (data.customerId) {
+        customer = await this.repo.customers.get(data.customerId);
+        if (!customer) throw new PosError('NOT_FOUND', 'Customer not found', 'customerId');
+      }
+
+      let reward = 0;
+      if (data.redeemReward) {
+        const needed = settings.loyaltyStampsForReward;
+        if (!settings.loyaltyEnabled) {
+          throw new PosError('CONFLICT', 'The loyalty program is switched off', 'redeemReward');
+        }
+        if (!customer) {
+          throw new PosError(
+            'VALIDATION_ERROR',
+            'Attach a customer to redeem a reward',
+            'customerId',
+          );
+        }
+        if (customer.stamps < needed) {
+          throw new PosError(
+            'CONFLICT',
+            `${customer.name} has ${customer.stamps} of ${needed} stamps`,
+            'redeemReward',
+          );
+        }
+        const eligible = lines.filter((l) => l.loyaltyStamp);
+        if (eligible.length === 0) {
+          throw new PosError(
+            'VALIDATION_ERROR',
+            'Add an eligible drink to use the reward',
+            'lines',
+          );
+        }
+        reward = Math.min(...eligible.map((l) => l.lineTotal / l.quantity));
+      }
+
+      const totals = computeTotals(lines, discount, settings, reward);
       const now = this.clock().toISOString();
 
       let base: Order | undefined;
       if (data.id) {
-        base = await this.repo.orders.get(data.id);
+        base = await this.loadOrder(data.id);
         if (!base) throw new PosError('NOT_FOUND', 'Order not found');
         if (base.status !== 'open')
           throw new PosError('CONFLICT', 'Only open orders can be edited');
@@ -440,7 +541,7 @@ export class PosEngine implements PosApi {
         type: data.type,
         status: 'open',
         fulfillment: base?.fulfillment ?? 'queued',
-        customerName: data.customerName,
+        customerName: data.customerName || customer?.name || '',
         tableLabel: data.tableLabel,
         note: data.note,
         lines,
@@ -453,7 +554,20 @@ export class PosEngine implements PosApi {
         staffId: base?.staffId ?? actor.id,
         staffName: base?.staffName ?? actor.name,
         voidReason: '',
-        refund: null,
+        refunds: [],
+        refundedTotal: 0,
+        refundDates: [],
+        customerId: customer?.id ?? null,
+        buyer: customer
+          ? {
+              name: customer.businessName || customer.name,
+              taxId: customer.taxId,
+              email: customer.email,
+              address: customer.address,
+            }
+          : { name: '', taxId: '', email: '', address: '' },
+        loyalty: { earned: 0, redeemed: reward > 0, rewardValue: reward },
+        stockApplied: false,
         createdAt: base?.createdAt ?? now,
         updatedAt: now,
         paidAt: null,
@@ -468,14 +582,16 @@ export class PosEngine implements PosApi {
 
   async getOrder(id: string): Promise<Order> {
     this.actor();
-    const order = await this.repo.orders.get(id);
-    if (!order) throw new PosError('NOT_FOUND', 'Order not found');
-    return order;
+    return this.mustLoadOrder(id);
   }
 
   async listOrders(filter: OrderFilter = {}): Promise<Order[]> {
     this.actor();
-    return this.repo.orders.query({ ...filter, limit: Math.min(filter.limit ?? 200, 500) });
+    const rows = await this.repo.orders.query({
+      ...filter,
+      limit: Math.min(filter.limit ?? 200, 500),
+    });
+    return rows.map(normalizeOrder);
   }
 
   async payOrder(id: string, payment: PaymentInput): Promise<Order> {
@@ -483,8 +599,7 @@ export class PosEngine implements PosApi {
     const data = parse(PaymentInputSchema, payment);
 
     return this.repo.transaction(async () => {
-      const order = await this.repo.orders.get(id);
-      if (!order) throw new PosError('NOT_FOUND', 'Order not found');
+      const order = await this.mustLoadOrder(id);
       if (order.status !== 'open')
         throw new PosError('CONFLICT', `Order is already ${order.status}`);
 
@@ -518,6 +633,25 @@ export class PosEngine implements PosApi {
 
       const now = this.clock();
       const iso = now.toISOString();
+      const completes = order.balanceDue - data.amount === 0;
+
+      // Everything that can reject the payment is checked before anything is written.
+      let customer: Customer | undefined;
+      if (completes && order.customerId) {
+        customer = await this.repo.customers.get(order.customerId);
+        if (
+          customer &&
+          order.loyalty.redeemed &&
+          customer.stamps < settings.loyaltyStampsForReward
+        ) {
+          throw new PosError(
+            'CONFLICT',
+            'The loyalty reward is no longer available; edit the order',
+          );
+        }
+      }
+      if (completes) await validateStock(this.repo, order.lines);
+
       order.payments.push({
         id: newId('pay'),
         method: data.method,
@@ -526,6 +660,7 @@ export class PosEngine implements PosApi {
         tendered,
         change,
         reference: data.reference,
+        ...(data.card ? { card: data.card } : {}),
         staffId: actor.id,
         shiftId: shift?.id ?? null,
         createdAt: iso,
@@ -535,11 +670,31 @@ export class PosEngine implements PosApi {
       order.balanceDue = order.totals.total - order.paidTotal;
       order.updatedAt = iso;
 
-      if (order.balanceDue === 0) {
+      if (completes) {
+        const paidDate = businessDate(now, settings.timezone);
+        // Gapless per business day: the number is only drawn once the order is fully paid.
+        const seq = await this.repo.nextCounter(`invoice:${paidDate}`);
         order.status = 'paid';
         order.paidAt = iso;
-        order.paidDate = businessDate(now, settings.timezone);
-        order.invoiceNumber = `${settings.invoicePrefix}-${order.businessDate.replace(/-/g, '')}-${pad(order.number, 4)}`;
+        order.paidDate = paidDate;
+        order.invoiceNumber = `${settings.invoicePrefix}-${paidDate.replace(/-/g, '')}-${pad(seq, 4)}`;
+        await deductForOrder(this.repo, order, actor, iso);
+
+        if (customer) {
+          const earned = settings.loyaltyEnabled
+            ? order.lines.filter((l) => l.loyaltyStamp).reduce((t, l) => t + l.quantity, 0)
+            : 0;
+          const spent = order.loyalty.redeemed ? settings.loyaltyStampsForReward : 0;
+          order.loyalty.earned = earned;
+          await this.repo.customers.put({
+            ...customer,
+            stamps: Math.max(0, customer.stamps - spent) + earned,
+            lifetimeStamps: customer.lifetimeStamps + earned,
+            visits: customer.visits + 1,
+            spend: customer.spend + order.totals.total,
+            updatedAt: iso,
+          });
+        }
       }
 
       if (shift) {
@@ -561,8 +716,7 @@ export class PosEngine implements PosApi {
     this.require('fulfill');
     const { fulfillment: next } = parse(FulfillmentSchema, { fulfillment });
     return this.repo.transaction(async () => {
-      const order = await this.repo.orders.get(id);
-      if (!order) throw new PosError('NOT_FOUND', 'Order not found');
+      const order = await this.mustLoadOrder(id);
       if (order.status !== 'open' && order.status !== 'paid') {
         throw new PosError('CONFLICT', `Cannot update a ${order.status} order`);
       }
@@ -580,8 +734,7 @@ export class PosEngine implements PosApi {
     this.require('void');
     const data = parse(ReasonSchema, { reason });
     return this.repo.transaction(async () => {
-      const order = await this.repo.orders.get(id);
-      if (!order) throw new PosError('NOT_FOUND', 'Order not found');
+      const order = await this.mustLoadOrder(id);
       if (order.status !== 'open')
         throw new PosError('CONFLICT', 'Only unpaid orders can be voided; refund instead');
       if (order.payments.length > 0)
@@ -594,31 +747,79 @@ export class PosEngine implements PosApi {
     });
   }
 
-  async refundOrder(id: string, reason: string): Promise<Order> {
+  /**
+   * Refunds part or all of an order and issues a credit (adjustment) note for it. A plain reason
+   * string refunds everything that is left.
+   */
+  async refundOrder(id: string, input: string | RefundInput): Promise<Order> {
     const actor = this.require('refund');
-    const data = parse(ReasonSchema, { reason });
+    const data = parse(RefundInputSchema, typeof input === 'string' ? { reason: input } : input);
+
     return this.repo.transaction(async () => {
-      const order = await this.repo.orders.get(id);
-      if (!order) throw new PosError('NOT_FOUND', 'Order not found');
-      if (order.payments.length === 0 || (order.status !== 'paid' && order.status !== 'open')) {
+      const order = await this.mustLoadOrder(id);
+      const partiallyPaid = order.status === 'open' && order.payments.length > 0;
+      if (order.payments.length === 0 || (order.status !== 'paid' && !partiallyPaid)) {
         throw new PosError('CONFLICT', 'Nothing to refund on this order');
       }
+
+      const settings = await this.loadSettings();
+      const now = this.clock();
+      const iso = now.toISOString();
+      const date = businessDate(now, settings.timezone);
       const shift = await this.findOpenShift();
-      const cashAmount = order.payments
-        .filter((p) => p.method === 'cash')
-        .reduce((s, p) => s + p.amount + p.tip, 0);
-      const iso = this.clock().toISOString();
-      order.refund = {
+
+      let plan;
+      let tip: number;
+      let final: boolean;
+      if (partiallyPaid) {
+        // Cancelling an order that was only partly paid returns exactly what was taken.
+        const share = order.totals.total > 0 ? order.paidTotal / order.totals.total : 0;
+        plan = { lines: [], amount: order.paidTotal, tax: Math.round(order.totals.tax * share) };
+        tip = order.tipTotal;
+        final = true;
+      } else {
+        const p = planRefund(order, data.lines);
+        plan = p;
+        final = p.final;
+        tip = final ? order.tipTotal - order.refunds.reduce((t, r) => t + r.tip, 0) : 0;
+      }
+
+      const hasCard = order.payments.some((p) => p.method === 'card');
+      const method = data.method ?? (hasCard ? 'card' : 'cash');
+      const cashAmount = method === 'cash' ? plan.amount + tip : 0;
+      const seq = await this.repo.nextCounter(`credit:${date}`);
+      const creditNoteNumber = `CN-${date.replace(/-/g, '')}-${pad(seq, 4)}`;
+
+      let restocked = false;
+      if (data.restock && !partiallyPaid && order.stockApplied) {
+        await restockRefund(this.repo, order, plan.lines, actor, iso);
+        restocked = true;
+      }
+
+      order.refunds.push({
+        id: newId('ref'),
         at: iso,
         byStaffId: actor.id,
         reason: data.reason,
-        amount: order.paidTotal + order.tipTotal,
+        amount: plan.amount,
+        tax: plan.tax,
+        tip,
+        method,
         cashAmount,
         shiftId: shift?.id ?? null,
-      };
-      order.status = 'refunded';
+        lines: plan.lines,
+        creditNoteNumber,
+        restocked,
+      });
+      order.refundedTotal += plan.amount + tip;
+      if (!order.refundDates.includes(date)) order.refundDates.push(date);
       order.updatedAt = iso;
-      if (shift) {
+
+      if (final) {
+        order.status = 'refunded';
+        if (order.customerId && !partiallyPaid) await this.reverseLoyalty(order, settings, iso);
+      }
+      if (shift && cashAmount > 0) {
         shift.cashRefunds += cashAmount;
         await this.repo.shifts.put(shift);
       }
@@ -627,9 +828,125 @@ export class PosEngine implements PosApi {
     });
   }
 
+  /** A fully refunded order gives back the stamps it earned and any reward it used. */
+  private async reverseLoyalty(order: Order, settings: Settings, iso: string) {
+    const customer = order.customerId ? await this.repo.customers.get(order.customerId) : undefined;
+    if (!customer) return;
+    const returned = order.loyalty.redeemed ? settings.loyaltyStampsForReward : 0;
+    await this.repo.customers.put({
+      ...customer,
+      stamps: Math.max(0, customer.stamps - order.loyalty.earned) + returned,
+      lifetimeStamps: Math.max(0, customer.lifetimeStamps - order.loyalty.earned),
+      spend: Math.max(0, customer.spend - order.totals.total),
+      updatedAt: iso,
+    });
+  }
+
   async getInvoice(id: string) {
     const order = await this.getOrder(id);
     return buildInvoice(order, await this.loadSettings());
+  }
+
+  async getCreditNote(id: string, refundId: string) {
+    const order = await this.getOrder(id);
+    const refund = order.refunds.find((r) => r.id === refundId);
+    if (!refund) throw new PosError('NOT_FOUND', 'Refund not found');
+    return buildCreditNote(order, refund, await this.loadSettings());
+  }
+
+  async getCompliance(id: string, refundId?: string) {
+    const doc = refundId ? await this.getCreditNote(id, refundId) : await this.getInvoice(id);
+    return checkCompliance(doc);
+  }
+
+  // ---------- customers & loyalty ----------
+
+  async listCustomers(search = ''): Promise<Customer[]> {
+    this.require('sale');
+    const q = search.trim().toLowerCase();
+    const digits = q.replace(/\D/g, '');
+    const all = await this.repo.customers.all();
+    return all
+      .filter(
+        (c) =>
+          !q ||
+          c.name.toLowerCase().includes(q) ||
+          c.businessName.toLowerCase().includes(q) ||
+          c.email.toLowerCase().includes(q) ||
+          (digits.length >= 3 && c.phone.replace(/\D/g, '').includes(digits)),
+      )
+      .sort((a, b) => a.name.localeCompare(b.name))
+      .slice(0, 100);
+  }
+
+  async upsertCustomer(input: CustomerInput): Promise<Customer> {
+    this.require('sale');
+    const data = parse(CustomerInputSchema, input);
+    return this.repo.transaction(async () => {
+      const all = await this.repo.customers.all();
+      const existing = data.id ? all.find((c) => c.id === data.id) : undefined;
+      if (data.id && !existing) throw new PosError('NOT_FOUND', 'Customer not found');
+      const phone = data.phone.replace(/\D/g, '');
+      if (phone && all.some((c) => c.id !== existing?.id && c.phone.replace(/\D/g, '') === phone)) {
+        throw new PosError('CONFLICT', 'A customer with that phone number already exists', 'phone');
+      }
+      const iso = this.clock().toISOString();
+      const customer: Customer = {
+        stamps: 0,
+        lifetimeStamps: 0,
+        visits: 0,
+        spend: 0,
+        createdAt: iso,
+        ...existing,
+        id: existing?.id ?? newId('cus'),
+        name: data.name,
+        phone: data.phone,
+        email: data.email,
+        businessName: data.businessName,
+        taxId: data.taxId,
+        address: data.address,
+        notes: data.notes,
+        updatedAt: iso,
+      };
+      await this.repo.customers.put(customer);
+      return customer;
+    });
+  }
+
+  // ---------- inventory ----------
+
+  async getInventory(): Promise<InventoryView> {
+    this.actor();
+    return buildInventory(this.repo);
+  }
+
+  async adjustStock(input: StockAdjustInput): Promise<StockMovement> {
+    const actor = this.require('inventory.manage');
+    const data = parse(StockAdjustSchema, input);
+    return this.repo.transaction(() =>
+      adjustStock(this.repo, data, actor, this.clock().toISOString()),
+    );
+  }
+
+  // ---------- customer-facing display ----------
+
+  /** Deliberately unauthenticated: first names and order numbers only, for the pickup screen. */
+  async getPickupBoard(): Promise<PickupBoard> {
+    const rows = await this.repo.orders.query({
+      statuses: ['open', 'paid'],
+      fulfillments: ['preparing', 'ready'],
+      limit: 60,
+    });
+    const entry = (o: Order) => ({
+      number: o.number,
+      name: (o.customerName.trim().split(/\s+/)[0] ?? '').slice(0, 16),
+    });
+    const sorted = [...rows].sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+    return {
+      preparing: sorted.filter((o) => o.fulfillment === 'preparing').map(entry),
+      ready: sorted.filter((o) => o.fulfillment === 'ready').map(entry),
+      updatedAt: this.clock().toISOString(),
+    };
   }
 
   // ---------- shifts ----------
@@ -700,14 +1017,47 @@ export class PosEngine implements PosApi {
 
   // ---------- reports ----------
 
-  async getDailyReport(date?: string) {
-    this.require('reports.view');
+  private async reportDay(date?: string): Promise<{ day: string; settings: Settings }> {
     const settings = await this.loadSettings();
     const day = date ?? businessDate(this.clock(), settings.timezone);
     if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) {
       throw new PosError('VALIDATION_ERROR', 'Date must be YYYY-MM-DD', 'date');
     }
-    const orders = await this.repo.orders.query({ paidDate: day, statuses: ['paid', 'refunded'] });
-    return buildDailyReport(day, orders, settings.timezone);
+    return { day, settings };
+  }
+
+  async getDailyReport(date?: string) {
+    this.require('reports.view');
+    const { day, settings } = await this.reportDay(date);
+    const [paid, refunded] = await Promise.all([
+      this.repo.orders.query({ paidDate: day, statuses: ['paid', 'refunded'] }),
+      this.repo.orders.query({ refundDate: day }),
+    ]);
+    return buildDailyReport(
+      day,
+      paid.map(normalizeOrder),
+      settings.timezone,
+      refunded.map(normalizeOrder),
+    );
+  }
+
+  async getZReport(date?: string) {
+    this.require('reports.view');
+    const { day, settings } = await this.reportDay(date);
+    const [paid, refunded, voided, shifts] = await Promise.all([
+      this.repo.orders.query({ paidDate: day, statuses: ['paid', 'refunded'] }),
+      this.repo.orders.query({ refundDate: day }),
+      this.repo.orders.query({ businessDate: day, statuses: ['void'] }),
+      this.repo.shifts.all(),
+    ]);
+    return buildZReport({
+      date: day,
+      paidOrders: paid.map(normalizeOrder),
+      refundOrders: refunded.map(normalizeOrder),
+      voidOrders: voided.map(normalizeOrder),
+      shifts,
+      settings,
+      now: this.clock(),
+    });
   }
 }

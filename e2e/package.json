@@ -1,6 +1,6 @@
 {
   "name": "@mockpos/e2e",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
   "description": "Browser end-to-end tests (Playwright) against the built server + web app.",
   "scripts": {

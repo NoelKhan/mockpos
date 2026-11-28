@@ -21,6 +21,8 @@ export const ModifierInputSchema = z.object({
   priceDelta: z.number().int().min(-100_000).max(100_000).default(0),
   isDefault: z.boolean().default(false),
   available: z.boolean().default(true),
+  stock: z.number().int().min(0).max(100_000).nullable().default(null),
+  parLevel: z.number().int().min(0).max(100_000).default(0),
 });
 
 export const ModifierGroupInputSchema = z.object({
@@ -45,6 +47,9 @@ export const ItemInputSchema = z.object({
   taxable: z.boolean().default(true),
   station: z.enum(['bar', 'kitchen']).default('bar'),
   sortOrder: z.number().int().optional(),
+  stock: z.number().int().min(0).max(100_000).nullable().default(null),
+  parLevel: z.number().int().min(0).max(100_000).default(0),
+  loyaltyStamp: z.boolean().default(false),
 });
 
 export const DiscountSchema = z.object({
@@ -55,6 +60,8 @@ export const DiscountSchema = z.object({
 
 export const OrderInputSchema = z.object({
   id: id.optional(),
+  customerId: id.nullable().default(null),
+  redeemReward: z.boolean().default(false),
   type: z.enum(['dine_in', 'takeaway']).default('takeaway'),
   customerName: z.string().trim().max(60).default(''),
   tableLabel: z.string().trim().max(20).default(''),
@@ -78,8 +85,58 @@ export const PaymentInputSchema = z.object({
   amount: z.number().int().min(0).max(100_000_000),
   tip: money.default(0),
   tendered: money.default(0),
-  reference: z.string().trim().max(40).default(''),
+  reference: z.string().trim().max(60).default(''),
+  card: z
+    .object({
+      brand: z.string().max(20),
+      last4: z.string().regex(/^\d{4}$/),
+      entry: z.enum(['tap', 'chip', 'swipe']),
+      authCode: z.string().max(12),
+      rrn: z.string().max(16),
+      terminalId: z.string().max(16),
+      pinVerified: z.boolean(),
+    })
+    .optional(),
 });
+
+export const RefundInputSchema = z.object({
+  reason: z.string().trim().min(1, 'Reason is required').max(200),
+  method: z.enum(['cash', 'card', 'other']).optional(),
+  /** Omit to refund everything that has not been refunded yet. */
+  lines: z
+    .array(z.object({ lineId: id, quantity: z.number().int().min(1).max(99) }))
+    .min(1)
+    .optional(),
+  /** Return refunded items to stock (only for tracked items). */
+  restock: z.boolean().default(false),
+});
+
+export const CustomerInputSchema = z.object({
+  id: id.optional(),
+  name: z.string().trim().min(1, 'Name is required').max(60),
+  phone: z.string().trim().max(24).default(''),
+  email: z
+    .string()
+    .trim()
+    .max(80)
+    .regex(/^$|^[^\s@]+@[^\s@]+\.[^\s@]+$/, 'Enter a valid email')
+    .default(''),
+  businessName: z.string().trim().max(80).default(''),
+  taxId: z.string().trim().max(40).default(''),
+  address: z.string().trim().max(160).default(''),
+  notes: z.string().trim().max(200).default(''),
+});
+
+export const StockAdjustSchema = z.object({
+  targetType: z.enum(['item', 'modifier']),
+  targetId: id,
+  /** delivery adds, waste removes, count sets the exact amount. */
+  mode: z.enum(['delivery', 'waste', 'count']),
+  quantity: z.number().int().min(0).max(100_000),
+  reason: z.string().trim().max(120).default(''),
+});
+
+export const PrinterJobSchema = z.object({ openDrawer: z.boolean().default(false) });
 
 export const ReasonSchema = z.object({
   reason: z.string().trim().min(1, 'Reason is required').max(200),
@@ -100,6 +157,16 @@ export const SettingsSchema = z.object({
   invoicePrefix: z.string().trim().min(1).max(8),
   receiptFooter: z.string().trim().max(200),
   requireOpenShift: z.boolean(),
+  region: z.enum(['AU', 'NZ', 'UK', 'US', 'EU']),
+  tables: z
+    .array(
+      z.object({ label: z.string().trim().min(1).max(16), seats: z.number().int().min(1).max(30) }),
+    )
+    .max(60),
+  loyaltyEnabled: z.boolean(),
+  loyaltyStampsForReward: z.number().int().min(1).max(50),
+  printerHost: z.string().trim().max(120),
+  printerPort: z.number().int().min(1).max(65535),
 });
 export const SettingsPatchSchema = SettingsSchema.partial();
 
@@ -123,6 +190,9 @@ export const FulfillmentSchema = z.object({
   fulfillment: z.enum(['queued', 'preparing', 'ready', 'completed']),
 });
 
+export type RefundInput = z.input<typeof RefundInputSchema>;
+export type CustomerInput = z.input<typeof CustomerInputSchema>;
+export type StockAdjustInput = z.input<typeof StockAdjustSchema>;
 export type CategoryInput = z.input<typeof CategoryInputSchema>;
 export type ModifierGroupInput = z.input<typeof ModifierGroupInputSchema>;
 export type ItemInput = z.input<typeof ItemInputSchema>;

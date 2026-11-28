@@ -1,26 +1,35 @@
 import type {
   CategoryInput,
+  CustomerInput,
   ItemInput,
   ModifierGroupInput,
   OrderInput,
   PaymentInput,
+  RefundInput,
   SettingsPatch,
   StaffInput,
+  StockAdjustInput,
 } from './schemas';
+import type { InventoryView } from './stock';
 import type {
   Catalog,
   Category,
+  ComplianceReport,
+  Customer,
   DailyReport,
   Fulfillment,
   Invoice,
   MenuItem,
   ModifierGroup,
   Order,
+  PickupBoard,
   OrderStatus,
   PublicStaff,
   Session,
   Settings,
   Shift,
+  StockMovement,
+  ZReport,
 } from './types';
 
 export interface ChangeHandlers {
@@ -68,8 +77,22 @@ export interface PosApi {
   payOrder(id: string, payment: PaymentInput): Promise<Order>;
   setFulfillment(id: string, fulfillment: Fulfillment): Promise<Order>;
   voidOrder(id: string, reason: string): Promise<Order>;
-  refundOrder(id: string, reason: string): Promise<Order>;
+  /** A plain reason refunds everything; pass an object to refund specific lines or restock. */
+  refundOrder(id: string, input: string | RefundInput): Promise<Order>;
   getInvoice(id: string): Promise<Invoice>;
+  /** Adjustment / credit note for one refund of an order. */
+  getCreditNote(id: string, refundId: string): Promise<Invoice>;
+  /** Runs the region's tax-document rules against an invoice (or one of its credit notes). */
+  getCompliance(id: string, refundId?: string): Promise<ComplianceReport>;
+
+  listCustomers(search?: string): Promise<Customer[]>;
+  upsertCustomer(input: CustomerInput): Promise<Customer>;
+
+  getInventory(): Promise<InventoryView>;
+  adjustStock(input: StockAdjustInput): Promise<StockMovement>;
+
+  /** Public: shows what is being prepared / ready for the customer-facing screen. */
+  getPickupBoard(): Promise<PickupBoard>;
 
   getCurrentShift(): Promise<Shift | null>;
   openShift(openingFloat: number): Promise<Shift>;
@@ -77,4 +100,33 @@ export interface PosApi {
   listShifts(limit?: number): Promise<Shift[]>;
 
   getDailyReport(date?: string): Promise<DailyReport>;
+  getZReport(date?: string): Promise<ZReport>;
+
+  /** Server mode only: sends a document to the configured (or virtual) thermal printer. */
+  printDocument?(job: PrintJob): Promise<PrintResult>;
+  listPrinterJobs?(): Promise<PrinterJob[]>;
+}
+
+export interface PrintJob {
+  kind: 'invoice' | 'credit_note' | 'z_report' | 'test' | 'drawer';
+  orderId?: string;
+  refundId?: string;
+  date?: string;
+  openDrawer?: boolean;
+}
+
+export interface PrintResult {
+  printer: string;
+  bytes: number;
+  virtual: boolean;
+}
+
+export interface PrinterJob {
+  id: string;
+  at: string;
+  kind: PrintJob['kind'];
+  printer: string;
+  bytes: number;
+  /** What the paper would show. */
+  preview: string;
 }

@@ -1,6 +1,11 @@
 import {
   PosError,
+  escposFromText,
+  escposOpenDrawer,
+  renderInvoiceText,
+  renderZReportText,
   type CategoryInput,
+  type CustomerInput,
   type Fulfillment,
   type ItemInput,
   type ModifierGroupInput,
@@ -8,9 +13,13 @@ import {
   type OrderStatus,
   type PaymentInput,
   type PosEngine,
+  type PrintJob,
+  type RefundInput,
   type SettingsPatch,
   type StaffInput,
+  type StockAdjustInput,
 } from '@mockpos/core';
+import type { PrinterService } from './printer';
 
 export interface RouteContext {
   engine: PosEngine;
@@ -19,6 +28,7 @@ export interface RouteContext {
   query: Record<string, string | undefined>;
   /** Issues a signed token for a staff id (used by login). */
   signToken: (staffId: string) => string;
+  printer: PrinterService;
 }
 
 export interface RouteDef {
@@ -260,9 +270,23 @@ export const routes: RouteDef[] = [
   {
     method: 'POST',
     path: '/orders/:id/refund',
-    summary: 'Refund an order (manager)',
+    summary: 'Refund all or part of an order and issue a credit note (manager)',
     tag: 'orders',
-    handler: (c) => c.engine.refundOrder(c.params.id!, String(obj(c.body).reason ?? '')),
+    handler: (c) => c.engine.refundOrder(c.params.id!, obj(c.body) as RefundInput),
+  },
+  {
+    method: 'GET',
+    path: '/orders/:id/refunds/:refundId/credit-note',
+    summary: 'Credit / adjustment note for one refund',
+    tag: 'orders',
+    handler: (c) => c.engine.getCreditNote(c.params.id!, c.params.refundId!),
+  },
+  {
+    method: 'GET',
+    path: '/orders/:id/compliance',
+    summary: 'Check an invoice (or credit note via ?refundId) against the regional tax rules',
+    tag: 'orders',
+    handler: (c) => c.engine.getCompliance(c.params.id!, c.query.refundId),
   },
   {
     method: 'GET',
@@ -307,10 +331,129 @@ export const routes: RouteDef[] = [
 
   {
     method: 'GET',
+    path: '/customers',
+    summary: 'Search customers (?search=)',
+    tag: 'customers',
+    handler: (c) => c.engine.listCustomers(c.query.search ?? ''),
+  },
+  {
+    method: 'POST',
+    path: '/customers',
+    summary: 'Create a customer / loyalty card',
+    tag: 'customers',
+    status: 201,
+    handler: (c) => c.engine.upsertCustomer(obj(c.body) as CustomerInput),
+  },
+  {
+    method: 'PUT',
+    path: '/customers/:id',
+    summary: 'Update a customer',
+    tag: 'customers',
+    handler: (c) => c.engine.upsertCustomer(withId(c) as CustomerInput),
+  },
+
+  {
+    method: 'GET',
+    path: '/inventory',
+    summary: 'Stock levels, par levels and recent movements',
+    tag: 'inventory',
+    handler: (c) => c.engine.getInventory(),
+  },
+  {
+    method: 'POST',
+    path: '/inventory/adjustments',
+    summary: 'Record a delivery, waste or stock count',
+    tag: 'inventory',
+    status: 201,
+    handler: (c) => c.engine.adjustStock(obj(c.body) as StockAdjustInput),
+  },
+
+  {
+    method: 'GET',
+    path: '/pickup-board',
+    summary: 'Public: orders being prepared and ready (customer display)',
+    tag: 'display',
+    auth: false,
+    handler: (c) => c.engine.getPickupBoard(),
+  },
+
+  {
+    method: 'POST',
+    path: '/print',
+    summary: 'Send an invoice, credit note, Z report or test page to the thermal printer',
+    tag: 'printer',
+    handler: async (c) => {
+      c.engine.assertCan('printer.use');
+      const job = obj(c.body) as unknown as PrintJob;
+      const settings = await c.engine.getSettings();
+      let bytes: Uint8Array;
+      switch (job.kind) {
+        case 'invoice':
+        case 'credit_note': {
+          const doc =
+            job.kind === 'invoice'
+              ? await c.engine.getInvoice(String(job.orderId))
+              : await c.engine.getCreditNote(String(job.orderId), String(job.refundId));
+          bytes = escposFromText(renderInvoiceText(doc, 42), {
+            headlineLines: 1,
+            openDrawer: job.openDrawer === true,
+          });
+          break;
+        }
+        case 'z_report':
+          bytes = escposFromText(renderZReportText(await c.engine.getZReport(job.date), 42), {
+            headlineLines: 2,
+          });
+          break;
+        case 'drawer':
+          bytes = escposOpenDrawer();
+          break;
+        case 'test':
+          bytes = escposFromText(
+            [
+              settings.businessName,
+              'PRINTER TEST',
+              new Date().toISOString(),
+              '',
+              '123456789012345678901234567890123456789012',
+              'ABCDEFGHIJKLMNOPQRSTUVWXYZ abcdefghijklmnopqrstuvwxyz',
+              '0123456789 !"#$%&()*+,-./:;<=>?@',
+              '',
+              'If you can read this, the printer works.',
+            ].join('\n'),
+            { headlineLines: 2 },
+          );
+          break;
+        default:
+          throw new PosError('VALIDATION_ERROR', 'Unknown print job kind', 'kind');
+      }
+      return c.printer.send(settings, bytes, job.kind);
+    },
+  },
+  {
+    method: 'GET',
+    path: '/printer/jobs',
+    summary: 'Recent print jobs (virtual printer shows what the paper would say)',
+    tag: 'printer',
+    handler: async (c) => {
+      c.engine.assertCan('printer.use');
+      return c.printer.list();
+    },
+  },
+
+  {
+    method: 'GET',
     path: '/reports/daily',
     summary: 'Daily sales report (manager)',
     tag: 'reports',
     handler: (c) => c.engine.getDailyReport(c.query.date),
+  },
+  {
+    method: 'GET',
+    path: '/reports/z',
+    summary: 'End-of-day (Z) report with tax, refunds, invoice range and drawer (manager)',
+    tag: 'reports',
+    handler: (c) => c.engine.getZReport(c.query.date),
   },
 ];
 

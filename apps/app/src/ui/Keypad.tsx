@@ -1,7 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
-import { colors, font, radius, space } from './theme';
+import { colors, font, radius, space, onThemeChange } from './theme';
 
 interface KeypadProps {
   onDigit: (d: string) => void;
@@ -54,25 +54,31 @@ export function Keypad({ onDigit, onBackspace, extraKey, keySize = 64 }: KeypadP
   );
 }
 
-const styles = StyleSheet.create({
-  grid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: space.sm,
-    width: '100%',
-    maxWidth: 360,
-    alignSelf: 'center',
-  },
-  key: {
-    width: '31.5%',
-    flexGrow: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderRadius: radius.md,
-    backgroundColor: colors.surface,
-    borderWidth: 1,
-    borderColor: colors.border,
-  },
-  keyText: { fontSize: font.xl, fontWeight: '700', color: colors.text },
-  pressed: { backgroundColor: colors.primarySoft },
+const makeStyles = () =>
+  StyleSheet.create({
+    grid: {
+      flexDirection: 'row',
+      flexWrap: 'wrap',
+      gap: space.sm,
+      width: '100%',
+      maxWidth: 360,
+      alignSelf: 'center',
+    },
+    key: {
+      width: '31.5%',
+      flexGrow: 1,
+      alignItems: 'center',
+      justifyContent: 'center',
+      borderRadius: radius.md,
+      backgroundColor: colors.surface,
+      borderWidth: 1,
+      borderColor: colors.border,
+    },
+    keyText: { fontSize: font.xl, fontWeight: '700', color: colors.text },
+    pressed: { backgroundColor: colors.primarySoft },
+  });
+
+let styles = makeStyles();
+onThemeChange(() => {
+  styles = makeStyles();
 });

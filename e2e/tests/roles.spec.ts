@@ -41,6 +41,7 @@ test('only a manager can refund a paid order', async ({ page }) => {
   await addItem(page, 'Espresso');
   await page.getByPlaceholder('Name for cup').fill(who);
   await page.getByText('Charge $3.80').click();
+  await page.getByRole('tab', { name: 'Cash' }).click();
   await page.getByText('Complete $3.80').click();
   await expect(page.getByText('Payment complete')).toBeVisible();
 
@@ -52,11 +53,8 @@ test('only a manager can refund a paid order', async ({ page }) => {
   await openTab(page, /Orders/);
   await page.getByText(who).first().click();
   await page.getByRole('button', { name: /Refund$/ }).click();
-  await page.getByRole('textbox').last().fill('wrong drink');
-  await page
-    .getByRole('button', { name: /Refund$/ })
-    .last()
-    .click();
-  await expect(page.getByText('Order refunded')).toBeVisible();
+  await page.getByPlaceholder(/Wrong drink/).fill('wrong drink');
+  await page.getByRole('button', { name: 'Refund $3.80' }).click();
+  await expect(page.getByText('Refund issued')).toBeVisible();
   await expect(page.getByText(/Refunded \$3\.80: wrong drink/)).toBeVisible();
 });

@@ -1,13 +1,16 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useState } from 'react';
 import { ScrollView, View } from 'react-native';
 import {
   can,
   formatDateTime,
   formatOrderNumber,
+  remainingUnits,
   type Fulfillment,
   type Order,
 } from '@mockpos/core';
 import { ORDER_KEYS, useFormat, useOrder, usePosMutation } from '../../src/hooks/queries';
+import { RefundSheet } from '../../src/features/orders/RefundSheet';
 import { usePos } from '../../src/services/pos';
 import { useCart } from '../../src/state/cart';
 import {
@@ -44,6 +47,7 @@ function OrderDetail({ order }: { order: Order }) {
   const { money, locale, timezone } = useFormat();
   const { prompt, confirm } = useFeedback();
   const loadCart = useCart((s) => s.loadFromOrder);
+  const [refundOpen, setRefundOpen] = useState(false);
 
   const fulfil = usePosMutation((api, f: Fulfillment) => api.setFulfillment(order.id, f), {
     invalidate: ORDER_KEYS,
@@ -139,11 +143,35 @@ function OrderDetail({ order }: { order: Order }) {
             Voided: {order.voidReason}
           </AppText>
         ) : null}
-        {order.refund ? (
-          <AppText variant="caption" color={colors.danger}>
-            Refunded {money(order.refund.amount)}: {order.refund.reason}
+        {order.buyer.name || order.buyer.taxId ? (
+          <AppText variant="caption">
+            Billed to {order.buyer.name || order.buyer.taxId}
+            {order.buyer.taxId && order.buyer.name ? ` (${order.buyer.taxId})` : ''}
           </AppText>
         ) : null}
+        {order.loyalty.redeemed ? (
+          <AppText variant="caption" color={colors.success}>
+            Loyalty reward used: {money(order.loyalty.rewardValue)} off
+          </AppText>
+        ) : null}
+        {order.loyalty.earned > 0 ? (
+          <AppText variant="caption">Stamps earned: {order.loyalty.earned}</AppText>
+        ) : null}
+        {order.refunds.map((r) => (
+          <View key={r.id} style={{ gap: 2 }}>
+            <AppText variant="caption" color={colors.danger}>
+              Refunded {money(r.amount + r.tip)}: {r.reason}
+            </AppText>
+            {r.creditNoteNumber ? (
+              <Button
+                size="sm"
+                variant="ghost"
+                title={`Credit note ${r.creditNoteNumber}`}
+                onPress={() => router.push(`/invoice/${order.id}?refund=${r.id}`)}
+              />
+            ) : null}
+          </View>
+        ))}
       </Card>
 
       <Card>
@@ -253,23 +281,31 @@ function OrderDetail({ order }: { order: Order }) {
         ) : null}
         {hasPayments &&
         (order.status === 'paid' || order.status === 'open') &&
+        remainingUnits(order) > 0 &&
         can(role, 'refund') ? (
           <Button
             title="Refund"
             icon="return-down-back-outline"
             variant="danger"
             loading={refund.pending}
-            onPress={onRefund}
+            onPress={() => (order.status === 'paid' ? setRefundOpen(true) : void onRefund())}
           />
         ) : null}
         {hasPayments &&
         (order.status === 'paid' || order.status === 'open') &&
+        remainingUnits(order) > 0 &&
         !can(role, 'refund') ? (
           <AppText variant="caption" align="center">
             Refunds need a manager sign-in.
           </AppText>
         ) : null}
       </View>
+      <RefundSheet
+        order={order}
+        visible={refundOpen}
+        onClose={() => setRefundOpen(false)}
+        onDone={() => setRefundOpen(false)}
+      />
     </ScrollView>
   );
 }

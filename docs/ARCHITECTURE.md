@@ -42,15 +42,36 @@ flowchart LR
 Every response uses `{ success, data, meta, errors }`. Errors carry `code` (`VALIDATION_ERROR`, `UNAUTHORIZED`, `FORBIDDEN`, `NOT_FOUND`, `CONFLICT`, `RATE_LIMITED`) and optionally `field`.
 Interactive listing: `GET /api/v1/docs`, machine readable: `GET /api/v1/openapi.json`.
 
-| Area    | Endpoints                                                                                                                                                                              |
-| ------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Auth    | `POST /auth/login` (PIN → bearer token, rate limited)                                                                                                                                  |
-| Catalog | `GET /catalog`, `POST/PUT/DELETE /categories`, `/items`, `/modifier-groups`, `PATCH /items/:id/availability`                                                                           |
-| Orders  | `GET/POST /orders`, `GET/PUT /orders/:id`, `POST /orders/:id/payments`, `PATCH /orders/:id/fulfillment`, `POST /orders/:id/void`, `POST /orders/:id/refund`, `GET /orders/:id/invoice` |
-| Shifts  | `GET /shifts/current`, `POST /shifts/open`, `POST /shifts/close`, `GET /shifts`                                                                                                        |
-| Reports | `GET /reports/daily?date=YYYY-MM-DD`                                                                                                                                                   |
-| Admin   | `GET/PATCH /settings`, `GET/POST/PUT /staff`                                                                                                                                           |
-| System  | `GET /health`                                                                                                                                                                          |
+| Area               | Endpoints                                                                                                                                                                              |
+| ------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Auth               | `POST /auth/login` (PIN → bearer token, rate limited)                                                                                                                                  |
+| Catalog            | `GET /catalog`, `POST/PUT/DELETE /categories`, `/items`, `/modifier-groups`, `PATCH /items/:id/availability`                                                                           |
+| Orders             | `GET/POST /orders`, `GET/PUT /orders/:id`, `POST /orders/:id/payments`, `PATCH /orders/:id/fulfillment`, `POST /orders/:id/void`, `POST /orders/:id/refund`, `GET /orders/:id/invoice` |
+| Shifts             | `GET /shifts/current`, `POST /shifts/open`, `POST /shifts/close`, `GET /shifts`                                                                                                        |
+| Reports            | `GET /reports/daily?date=YYYY-MM-DD`, `GET /reports/z?date=YYYY-MM-DD`                                                                                                                 |
+| Admin              | `GET/PATCH /settings`, `GET/POST/PUT /staff`                                                                                                                                           |
+| Documents          | `GET /orders/:id/invoice`, `GET /orders/:id/refunds/:refundId/credit-note`, `GET /orders/:id/compliance?refundId=`                                                                     |
+| Customers & stock  | `GET/POST/PUT /customers`, `GET /inventory`, `POST /inventory/adjustments`                                                                                                             |
+| Display & printing | `GET /pickup-board` (public), `POST /print`, `GET /printer/jobs`                                                                                                                       |
+| System             | `GET /health`                                                                                                                                                                          |
+
+## Tax documents, refunds and stock
+
+- **Regions** (`regions.ts`): a preset sets currency, locale, tax name, rate and mode, and the document wording. `compliance.ts` holds one small rule set per region (full invoice threshold, buyer details required above a total, seller tax ID, itemised tax) and returns pass / warn / fail checks with a plain-English reason.
+- **Numbering:** invoice numbers are assigned when the final payment lands and are gapless within a trading day (`INV-YYYYMMDD-NNN`); credit notes use their own series. The Z report lists any gap it finds.
+- **Refunds** (`refunds.ts`): `planRefund` works in cents with cumulative rounding, so refunding every item in several steps always adds up to the original tax and total. The last refund returns the remaining tip.
+- **Stock** (`stock.ts`): sales deduct on final payment, refunds optionally restock, every change writes a `StockMovement`, and an item reaching zero is marked unavailable.
+- **Printing:** `escpos.ts` turns the same text used for the on-screen receipt into ESC/POS bytes. The server sends them over TCP (port 9100) or keeps them in the virtual printer. Hosts must be private-network addresses (or `virtual`) so the server cannot be used to reach arbitrary hosts.
+- **Card terminal** (`apps/app/src/services/terminal.ts`): a pure function of amount, entry method, test card and PIN that returns the terminal steps and an approved or declined outcome.
+- **Data migrations:** `normalizeOrder` / `normalizeSettings` upgrade old records on read; SQLite adds columns and tables on start.
+
+## Training mode
+
+`apps/app/src/features/training/scenarios.ts` holds the scenarios and `scoreOrder`, a pure function that compares the order the trainee rang up with what the customer asked for (items, options, note, type, table, payment method, tip, customer). It is unit tested against orders built by the real engine.
+
+## Theme
+
+`ui/theme.ts` exposes a mutable palette. Components read colours while rendering and module-level style sheets rebuild through `onThemeChange`; the root layout remounts the UI when the theme changes (the session lives above that remount).
 
 ## Security notes
 

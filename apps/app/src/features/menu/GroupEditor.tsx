@@ -15,12 +15,17 @@ interface DraftOption {
   delta: string;
   isDefault: boolean;
   available: boolean;
+  /** Blank = stock not tracked. */
+  stock: string;
+  par: string;
 }
 
 const toDelta = (s: string): number => {
   const cents = parseMoney(s) ?? 0;
   return s.trim().startsWith('-') ? -cents : cents;
 };
+
+const toCount = (v: string) => Math.min(100_000, Number.parseInt(v, 10) || 0);
 
 interface Props {
   group: ModifierGroup | null | undefined;
@@ -49,6 +54,8 @@ export function GroupEditor({ group, onClose }: Props) {
         delta: (m.priceDelta / 100).toFixed(2),
         isDefault: m.isDefault,
         available: m.available,
+        stock: m.stock === null || m.stock === undefined ? '' : String(m.stock),
+        par: String(m.parLevel ?? 0),
       })),
     );
   }, [group]);
@@ -118,6 +125,8 @@ export function GroupEditor({ group, onClose }: Props) {
                   priceDelta: toDelta(o.delta),
                   isDefault: o.isDefault,
                   available: o.available,
+                  stock: o.stock.trim() === '' ? null : toCount(o.stock),
+                  parLevel: toCount(o.par),
                 })),
               })
             }
@@ -190,6 +199,27 @@ export function GroupEditor({ group, onClose }: Props) {
               onPress={() => setOptions((all) => all.filter((x) => x.key !== o.key))}
             />
           </View>
+          <View style={{ flexDirection: 'row', gap: space.sm }}>
+            <View style={{ flex: 1 }}>
+              <TextField
+                label="Stock"
+                value={o.stock}
+                onChangeText={(v) => patch(o.key, { stock: v.replace(/\D/g, '') })}
+                keyboardType="number-pad"
+                placeholder="Not tracked"
+                maxLength={6}
+              />
+            </View>
+            <View style={{ flex: 1 }}>
+              <TextField
+                label="Par level"
+                value={o.par}
+                onChangeText={(v) => patch(o.key, { par: v.replace(/\D/g, '') })}
+                keyboardType="number-pad"
+                maxLength={6}
+              />
+            </View>
+          </View>
           <ToggleRow
             label="Pre-selected by default"
             value={o.isDefault}
@@ -209,7 +239,15 @@ export function GroupEditor({ group, onClose }: Props) {
         onPress={() =>
           setOptions((o) => [
             ...o,
-            { key: newId('opt'), name: '', delta: '0.00', isDefault: false, available: true },
+            {
+              key: newId('opt'),
+              name: '',
+              delta: '0.00',
+              isDefault: false,
+              available: true,
+              stock: '',
+              par: '0',
+            },
           ])
         }
       />

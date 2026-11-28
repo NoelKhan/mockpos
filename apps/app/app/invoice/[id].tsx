@@ -1,6 +1,9 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { Platform, ScrollView, Text, View } from 'react-native';
+import { useState } from 'react';
+import { Linking, Platform, ScrollView, Text, View } from 'react-native';
 import { renderInvoiceHtml, renderInvoiceText } from '@mockpos/core';
+import { ComplianceSheet } from '../../src/features/orders/ComplianceSheet';
+import { PrinterPreviewSheet, usePrinter } from '../../src/services/printing';
 import { useInvoice } from '../../src/hooks/queries';
 import { useLayout } from '../../src/hooks/useLayout';
 import { printInvoice, shareInvoicePdf, shareText } from '../../src/services/print';
@@ -16,11 +19,17 @@ const MONO = Platform.select({
 });
 
 export default function InvoiceScreen() {
-  const { id, fresh } = useLocalSearchParams<{ id: string; fresh?: string }>();
+  const { id, fresh, refund } = useLocalSearchParams<{
+    id: string;
+    fresh?: string;
+    refund?: string;
+  }>();
   const router = useRouter();
   const { isWide } = useLayout();
   const { toast, toastError } = useFeedback();
-  const query = useInvoice(id);
+  const query = useInvoice(id, refund);
+  const [checkOpen, setCheckOpen] = useState(false);
+  const printer = usePrinter();
 
   const guard = (fn: () => Promise<unknown>) => () => {
     fn().catch(toastError);
@@ -33,7 +42,7 @@ export default function InvoiceScreen() {
         const tone =
           invoice.status === 'PAID'
             ? 'success'
-            : invoice.status === 'UNPAID'
+            : invoice.status === 'UNPAID' || invoice.status === 'PART REFUNDED'
               ? 'warning'
               : 'danger';
         return (
@@ -88,6 +97,23 @@ export default function InvoiceScreen() {
               />
               <Button
                 style={{ flex: 1 }}
+                title="Thermal"
+                icon="receipt-outline"
+                variant="secondary"
+                onPress={guard(() =>
+                  printer.print(
+                    {
+                      kind: invoice.kind,
+                      orderId: id,
+                      refundId: refund,
+                    },
+                    text,
+                    `${invoice.title} ${invoice.number}`,
+                  ),
+                )}
+              />
+              <Button
+                style={{ flex: 1 }}
                 title={Platform.OS === 'web' ? 'Copy text' : 'Send text'}
                 icon="copy-outline"
                 variant="secondary"
@@ -95,6 +121,35 @@ export default function InvoiceScreen() {
                   const result = await shareText(text, invoice.number);
                   if (result === 'copied') toast('Receipt copied to clipboard', 'success');
                 })}
+              />
+            </View>
+            <View
+              style={{
+                width: '100%',
+                maxWidth: 520,
+                gap: space.sm,
+                flexDirection: isWide ? 'row' : 'column',
+              }}
+            >
+              <Button
+                style={{ flex: 1 }}
+                title="Tax check"
+                icon="shield-checkmark-outline"
+                variant="secondary"
+                onPress={() => setCheckOpen(true)}
+              />
+              <Button
+                style={{ flex: 1 }}
+                title="Email"
+                icon="mail-outline"
+                variant="secondary"
+                onPress={guard(() =>
+                  Linking.openURL(
+                    `mailto:${encodeURIComponent(invoice.buyer.email)}?subject=${encodeURIComponent(
+                      `${invoice.title} ${invoice.number} from ${invoice.business.name}`,
+                    )}&body=${encodeURIComponent(text)}`,
+                  ),
+                )}
               />
             </View>
             <View style={{ width: '100%', maxWidth: 420, gap: space.sm }}>
@@ -112,6 +167,13 @@ export default function InvoiceScreen() {
                 onPress={() => router.push(`/order/${id}`)}
               />
             </View>
+            <ComplianceSheet
+              orderId={id}
+              refundId={refund}
+              visible={checkOpen}
+              onClose={() => setCheckOpen(false)}
+            />
+            <PrinterPreviewSheet preview={printer.preview} onClose={printer.closePreview} />
           </ScrollView>
         );
       }}

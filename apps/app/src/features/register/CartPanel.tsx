@@ -4,11 +4,13 @@ import { Pressable, ScrollView, View } from 'react-native';
 import { formatOrderNumber, type Catalog, type Settings } from '@mockpos/core';
 import { ORDER_KEYS, useFormat, usePosMutation } from '../../hooks/queries';
 import { usePos } from '../../services/pos';
+import { CustomerSheet } from '../customers/CustomerSheet';
 import { cartToOrderInput, priceCart, useCart } from '../../state/cart';
 import {
   AppText,
   Badge,
   Button,
+  Chip,
   Divider,
   EmptyState,
   IconButton,
@@ -34,6 +36,7 @@ export function CartPanel({ catalog, settings }: Props) {
   const { toast, confirm } = useFeedback();
   const cart = useCart();
   const [discountOpen, setDiscountOpen] = useState(false);
+  const [customerOpen, setCustomerOpen] = useState(false);
   const [editKey, setEditKey] = useState<string | null>(null);
 
   const priced = priceCart(cart, catalog, settings);
@@ -133,6 +136,58 @@ export function CartPanel({ catalog, settings }: Props) {
             </View>
           ) : null}
         </View>
+        {cart.type === 'dine_in' && settings.tables.length > 0 ? (
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={{ gap: space.sm }}
+          >
+            {settings.tables.map((t) => (
+              <Chip
+                key={t.label}
+                label={`Table ${t.label}`}
+                selected={cart.tableLabel === t.label}
+                onPress={() =>
+                  cart.setMeta({ tableLabel: cart.tableLabel === t.label ? '' : t.label })
+                }
+              />
+            ))}
+          </ScrollView>
+        ) : null}
+        <View
+          style={{ flexDirection: 'row', gap: space.sm, alignItems: 'center', flexWrap: 'wrap' }}
+        >
+          <Button
+            size="sm"
+            variant="secondary"
+            icon="person-outline"
+            title={cart.customer ? cart.customer.name : 'Add customer'}
+            onPress={() => setCustomerOpen(true)}
+          />
+          {cart.customer ? (
+            <Button
+              size="sm"
+              variant="ghost"
+              title="Remove"
+              onPress={() => cart.setMeta({ customer: null, redeemReward: false })}
+            />
+          ) : null}
+          {cart.customer && settings.loyaltyEnabled ? (
+            <Badge
+              label={`${cart.customer.stamps}/${settings.loyaltyStampsForReward} stamps`}
+              tone={cart.customer.stamps >= settings.loyaltyStampsForReward ? 'success' : 'neutral'}
+            />
+          ) : null}
+          {cart.customer &&
+          settings.loyaltyEnabled &&
+          cart.customer.stamps >= settings.loyaltyStampsForReward ? (
+            <Chip
+              label="Free drink"
+              selected={cart.redeemReward}
+              onPress={() => cart.setMeta({ redeemReward: !cart.redeemReward })}
+            />
+          ) : null}
+        </View>
       </View>
 
       <ScrollView
@@ -224,7 +279,13 @@ export function CartPanel({ catalog, settings }: Props) {
         {cart.discount && cart.discount.value > 0 ? (
           <Row
             left={<Badge label={discountLabel(cart.discount, money)} tone="success" />}
-            right={`-${money(priced.totals.discount)}`}
+            right={`-${money(Math.max(0, priced.totals.discount - priced.reward))}`}
+          />
+        ) : null}
+        {priced.reward > 0 ? (
+          <Row
+            left={<Badge label="Loyalty reward" tone="success" />}
+            right={`-${money(priced.reward)}`}
           />
         ) : null}
         {priced.totals.tax > 0 ? (
@@ -261,6 +322,27 @@ export function CartPanel({ catalog, settings }: Props) {
         />
       </View>
 
+      <CustomerSheet
+        visible={customerOpen}
+        region={settings.region}
+        stampsForReward={settings.loyaltyStampsForReward}
+        loyaltyEnabled={settings.loyaltyEnabled}
+        onClose={() => setCustomerOpen(false)}
+        onPick={(c) => {
+          cart.setMeta({
+            customer: {
+              id: c.id,
+              name: c.name,
+              stamps: c.stamps,
+              businessName: c.businessName,
+              taxId: c.taxId,
+            },
+            customerName: cart.customerName || c.name,
+            redeemReward: false,
+          });
+          setCustomerOpen(false);
+        }}
+      />
       <DiscountSheet
         visible={discountOpen}
         current={cart.discount}

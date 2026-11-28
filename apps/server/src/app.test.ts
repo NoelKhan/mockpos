@@ -1,4 +1,4 @@
-import type { AddressInfo } from 'node:net';
+import { createServer, type AddressInfo } from 'node:net';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { HttpPosApi, PosError } from '@mockpos/core';
 import { buildApp } from './app';
@@ -346,5 +346,169 @@ describe('live updates and safe retries', () => {
     expect(created.id).toBeTruthy();
     const all = await (await client('2222')).listOrders();
     expect(all).toHaveLength(1);
+  });
+});
+
+describe('v0.3 features over HTTP', () => {
+  beforeEach(() => start());
+
+  async function sale(
+    api: HttpPosApi,
+    lines: { itemId: string; quantity: number; modifierIds?: string[] }[],
+    pay = true,
+  ) {
+    const order = await api.saveOrder({
+      type: 'takeaway',
+      lines: lines.map((l) => ({ modifierIds: [], ...l })),
+    });
+    if (!pay) return order;
+    return api.payOrder(order.id, { method: 'cash', amount: order.totals.total });
+  }
+
+  it('refunds part of an order, issues a credit note and checks compliance', async () => {
+    const cashier = await client('2222');
+    await cashier.openShift(10000);
+    const order = await sale(cashier, [
+      { itemId: 'item_croissant', quantity: 2 },
+      { itemId: 'item_muffin', quantity: 1 },
+    ]);
+    const manager = await client('1234');
+    const refunded = await manager.refundOrder(order.id, {
+      reason: 'stale',
+      lines: [{ lineId: order.lines[0]!.id, quantity: 1 }],
+    });
+    expect(refunded.status).toBe('paid');
+    expect(refunded.refunds[0]).toMatchObject({
+      amount: 500,
+      creditNoteNumber: expect.stringMatching(/^CN-\d{8}-0001$/),
+    });
+
+    const note = await manager.getCreditNote(order.id, refunded.refunds[0]!.id);
+    expect(note).toMatchObject({ kind: 'credit_note', title: 'ADJUSTMENT NOTE' });
+    const report = await manager.getCompliance(order.id, refunded.refunds[0]!.id);
+    expect(report.compliant).toBe(true);
+    expect(await code(cashier.refundOrder(order.id, 'nope'))).toBe('FORBIDDEN');
+  });
+
+  it('manages customers and loyalty stamps', async () => {
+    const cashier = await client('2222');
+    await cashier.openShift(0);
+    const c = await cashier.upsertCustomer({ name: 'Priya', phone: '0400 123 456' });
+    expect(await cashier.listCustomers('priya')).toHaveLength(1);
+    const order = await cashier.saveOrder({
+      type: 'takeaway',
+      customerId: c.id,
+      lines: [{ itemId: 'item_latte', quantity: 2, modifierIds: ['mod_size_r', 'mod_milk_full'] }],
+    });
+    await cashier.payOrder(order.id, { method: 'cash', amount: order.totals.total });
+    expect((await cashier.listCustomers('priya'))[0]).toMatchObject({ stamps: 2, visits: 1 });
+    expect(await code(cashier.upsertCustomer({ name: 'Dup', phone: '0400123456' }))).toBe(
+      'CONFLICT',
+    );
+  });
+
+  it('tracks stock and lets baristas log waste', async () => {
+    const cashier = await client('2222');
+    await cashier.openShift(0);
+    await sale(cashier, [{ itemId: 'item_croissant', quantity: 3 }]);
+    const barista = await client('3333');
+    await barista.adjustStock({
+      targetType: 'item',
+      targetId: 'item_croissant',
+      mode: 'waste',
+      quantity: 2,
+      reason: 'dropped',
+    });
+    const inv = await barista.getInventory();
+    expect(inv.rows.find((r) => r.targetId === 'item_croissant')?.stock).toBe(15);
+    expect(inv.movements.map((m) => m.type)).toEqual(expect.arrayContaining(['sale', 'waste']));
+    expect(
+      await code(
+        cashier.adjustStock({
+          targetType: 'item',
+          targetId: 'item_muffin',
+          mode: 'count',
+          quantity: 1,
+        }),
+      ),
+    ).toBe('FORBIDDEN');
+  });
+
+  it('serves the pickup board without authentication', async () => {
+    const cashier = await client('2222');
+    const order = await cashier.saveOrder({
+      type: 'takeaway',
+      customerName: 'Alex Smith',
+      lines: [{ itemId: 'item_croissant', quantity: 1, modifierIds: [] }],
+    });
+    await cashier.setFulfillment(order.id, 'ready');
+    const res = await server().inject('/api/v1/pickup-board');
+    expect(res.statusCode).toBe(200);
+    expect(res.json().data.ready).toEqual([{ number: 1, name: 'Alex' }]);
+  });
+
+  it('produces a manager-only Z report', async () => {
+    const cashier = await client('2222');
+    await cashier.openShift(5000);
+    await sale(cashier, [{ itemId: 'item_croissant', quantity: 1 }]);
+    const manager = await client('1234');
+    const z = await manager.getZReport();
+    expect(z.sales.orders).toBe(1);
+    expect(z.invoices).toMatchObject({ count: 1, missing: [] });
+    expect(await code(cashier.getZReport())).toBe('FORBIDDEN');
+  });
+
+  describe('printing', () => {
+    it('refuses to print until a printer is configured, then uses the virtual printer', async () => {
+      const cashier = await client('2222');
+      await cashier.openShift(0);
+      const order = await sale(cashier, [{ itemId: 'item_croissant', quantity: 1 }]);
+      expect(await code(cashier.printDocument!({ kind: 'invoice', orderId: order.id }))).toBe(
+        'CONFLICT',
+      );
+
+      await (await client('1234')).updateSettings({ printerHost: 'virtual' });
+      const result = await cashier.printDocument!({
+        kind: 'invoice',
+        orderId: order.id,
+        openDrawer: true,
+      });
+      expect(result).toMatchObject({ virtual: true, printer: 'Virtual printer' });
+      const jobs = await cashier.listPrinterJobs!();
+      expect(jobs[0]?.preview).toContain('TAX INVOICE');
+      expect(await code((await client('3333')).printDocument!({ kind: 'test' }))).toBe('FORBIDDEN');
+    });
+
+    it('sends raw ESC/POS bytes to a network printer', async () => {
+      const received: Buffer[] = [];
+      const printer = createServer((socket) => socket.on('data', (d) => received.push(d)));
+      await new Promise<void>((resolve) => printer.listen(0, '127.0.0.1', resolve));
+      const port = (printer.address() as AddressInfo).port;
+      try {
+        await (
+          await client('1234')
+        ).updateSettings({ printerHost: '127.0.0.1', printerPort: port });
+        const result = await (await client('2222')).printDocument!({ kind: 'test' });
+        expect(result.virtual).toBe(false);
+        await vi.waitFor(() => expect(Buffer.concat(received).length).toBeGreaterThan(20));
+        const bytes = Buffer.concat(received);
+        expect([...bytes.subarray(0, 2)]).toEqual([0x1b, 0x40]);
+        expect(bytes.toString('latin1')).toContain('PRINTER TEST');
+      } finally {
+        printer.close();
+      }
+    });
+
+    it('reports an unreachable printer and rejects public addresses', async () => {
+      const manager = await client('1234');
+      await manager.updateSettings({ printerHost: '127.0.0.1', printerPort: 1 });
+      expect(await code((await client('2222')).printDocument!({ kind: 'drawer' }))).toBe(
+        'CONFLICT',
+      );
+      await manager.updateSettings({ printerHost: '8.8.8.8', printerPort: 9100 });
+      expect(await code((await client('2222')).printDocument!({ kind: 'test' }))).toBe(
+        'VALIDATION_ERROR',
+      );
+    });
   });
 });

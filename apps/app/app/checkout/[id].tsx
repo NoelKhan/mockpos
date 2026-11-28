@@ -4,6 +4,8 @@ import { ScrollView, View } from 'react-native';
 import {
   formatOrderNumber,
   parseMoney,
+  type CardDetails,
+  type CardEntry,
   type Order,
   type PaymentMethod,
   type Settings,
@@ -17,7 +19,9 @@ import {
   useSettings,
   useShift,
 } from '../../src/hooks/queries';
+import { TerminalSheet } from '../../src/features/checkout/TerminalSheet';
 import { useLayout } from '../../src/hooks/useLayout';
+import { TEST_CARDS } from '../../src/services/terminal';
 import {
   AppText,
   Badge,
@@ -34,9 +38,6 @@ import { useFeedback } from '../../src/ui/feedback';
 import { Keypad } from '../../src/ui/Keypad';
 import { QueryBoundary } from '../../src/ui/QueryBoundary';
 import { colors, font, space } from '../../src/ui/theme';
-
-const BRANDS = ['VISA', 'MASTERCARD', 'AMEX'];
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 function cashOptions(due: number): number[] {
   const steps = [500, 1000, 2000, 5000, 10000];
@@ -92,10 +93,11 @@ function Checkout({
   const [customTip, setCustomTip] = useState('');
   const [method, setMethod] = useState<PaymentMethod>('card');
   const [digits, setDigits] = useState('');
-  const [outcome, setOutcome] = useState<'approve' | 'decline'>('approve');
-  const [entry, setEntry] = useState<'Tap' | 'Chip' | 'Swipe'>('Tap');
+  const [entry, setEntry] = useState<CardEntry>('tap');
+  const [cardId, setCardId] = useState('visa');
+  const [terminalOpen, setTerminalOpen] = useState(false);
   const [reference, setReference] = useState('');
-  const [processing, setProcessing] = useState(false);
+  const testCard = TEST_CARDS.find((c) => c.id === cardId) ?? TEST_CARDS[0]!;
 
   const pay = usePosMutation(
     (api, p: Parameters<typeof api.payOrder>[1]) => api.payOrder(order.id, p),
@@ -128,24 +130,14 @@ function Checkout({
   const blockedByShift = settings.requireOpenShift && shiftLoaded && !shift;
   const shortCash = method === 'cash' && tendered > 0 && tendered < due;
 
-  const charge = async () => {
-    let ref = reference.trim();
-    if (method === 'card') {
-      setProcessing(true);
-      await sleep(900); // Mimic terminal latency so staff learn to wait for approval.
-      setProcessing(false);
-      if (outcome === 'decline') {
-        toast('Card declined (simulated). Ask for another card or method.', 'error');
-        return;
-      }
-      ref = `${BRANDS[Math.floor(Math.random() * BRANDS.length)]} ${String(Math.floor(Math.random() * 10000)).padStart(4, '0')} ${entry}`;
-    }
+  const submit = async (card?: CardDetails) => {
     const updated = await pay.run({
       method,
       amount,
       tip,
       tendered: method === 'cash' ? tendered || due : 0,
-      reference: ref,
+      reference: card ? `${card.brand} ${card.last4} ${card.entry}` : reference.trim(),
+      ...(card ? { card } : {}),
     });
     if (!updated) return;
     if (updated.status === 'paid') {
@@ -157,6 +149,9 @@ function Checkout({
       setTipMode('none');
     }
   };
+
+  // Card payments go through the simulated terminal first; cash and other are recorded directly.
+  const charge = () => (method === 'card' ? setTerminalOpen(true) : void submit());
 
   const summary = (
     <View style={{ gap: space.md, flex: 1 }}>
@@ -324,23 +319,29 @@ function Checkout({
 
       {method === 'card' ? (
         <Card style={{ gap: space.md }}>
-          <AppText variant="label">Simulated card terminal</AppText>
+          <AppText variant="label">Simulated card terminal (no real payments)</AppText>
           <View style={{ flexDirection: 'row', gap: space.sm, flexWrap: 'wrap' }}>
-            {(['Tap', 'Chip', 'Swipe'] as const).map((e) => (
-              <Chip key={e} label={e} selected={entry === e} onPress={() => setEntry(e)} />
+            {(['tap', 'chip', 'swipe'] as const).map((e) => (
+              <Chip
+                key={e}
+                label={e[0]?.toUpperCase() + e.slice(1)}
+                selected={entry === e}
+                onPress={() => setEntry(e)}
+              />
             ))}
           </View>
-          <SegmentedControl
-            options={[
-              { value: 'approve', label: 'Approve' },
-              { value: 'decline', label: 'Decline' },
-            ]}
-            value={outcome}
-            onChange={setOutcome}
-          />
-          <AppText variant="caption">
-            Choose how the terminal will respond so you can practise handling declines.
-          </AppText>
+          <AppText variant="label">Test card</AppText>
+          <View style={{ flexDirection: 'row', gap: space.sm, flexWrap: 'wrap' }}>
+            {TEST_CARDS.map((c) => (
+              <Chip
+                key={c.id}
+                label={c.label}
+                selected={cardId === c.id}
+                onPress={() => setCardId(c.id)}
+              />
+            ))}
+          </View>
+          <AppText variant="caption">{testCard.hint}</AppText>
         </Card>
       ) : null}
 
@@ -360,9 +361,9 @@ function Checkout({
         size="lg"
         variant="success"
         icon={method === 'cash' ? 'cash-outline' : 'checkmark-circle-outline'}
-        title={processing ? 'Waiting for terminal…' : `Complete ${money(due)}`}
+        title={method === 'card' ? `Charge card ${money(due)}` : `Complete ${money(due)}`}
         disabled={blockedByShift || shortCash || (amount <= 0 && balance > 0)}
-        loading={processing || pay.pending}
+        loading={pay.pending}
         onPress={charge}
       />
       <Button title="Back to order" variant="ghost" onPress={() => router.back()} />
@@ -383,6 +384,18 @@ function Checkout({
     >
       {summary}
       {payment}
+      <TerminalSheet
+        visible={terminalOpen}
+        total={due}
+        formattedTotal={money(due)}
+        card={testCard}
+        entry={entry}
+        onClose={() => setTerminalOpen(false)}
+        onApproved={(card) => {
+          setTerminalOpen(false);
+          void submit(card);
+        }}
+      />
     </ScrollView>
   );
 }

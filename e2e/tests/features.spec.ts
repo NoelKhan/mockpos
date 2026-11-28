@@ -1,0 +1,129 @@
+import { expect, test, type Page } from '@playwright/test';
+import { addItem, openTab, signIn, uniqueName } from './helpers';
+
+async function payCash(page: Page, total: string) {
+  await page.getByText(`Charge ${total}`).click();
+  await page.getByRole('tab', { name: 'Cash' }).click();
+  await page.getByText(`Complete ${total}`).click();
+  await expect(page.getByText('Payment complete')).toBeVisible();
+}
+
+test('a partial refund issues a credit note and the tax check explains it', async ({ page }) => {
+  const who = uniqueName('part');
+  await signIn(page, '1234');
+  await addItem(page, 'Espresso');
+  await addItem(page, 'Long Black');
+  await page.getByPlaceholder('Name for cup').fill(who);
+  await payCash(page, '$8.30');
+
+  await page.getByRole('button', { name: 'View order' }).click();
+  await page.getByRole('button', { name: /Refund$/ }).click();
+  // Keep the espresso, refund only the long black.
+  await page.getByLabel('Decrease quantity').first().click();
+  await page.getByPlaceholder(/Wrong drink/).fill('too strong');
+  await page.getByRole('button', { name: 'Refund $4.50' }).click();
+  await expect(page.getByText('Refund issued')).toBeVisible();
+  await expect(page.getByText(/Refunded \$4\.50: too strong/)).toBeVisible();
+
+  await page.getByRole('button', { name: /Credit note/ }).click();
+  await expect(page.getByText('ADJUSTMENT NOTE')).toBeVisible();
+  await page.getByRole('button', { name: 'Tax check' }).click();
+  await expect(page.getByText('Tax document check')).toBeVisible();
+  await expect(page.getByText('Document type')).toBeVisible();
+});
+
+test('every receipt can be checked against the region rules and sent to a thermal printer', async ({
+  page,
+}) => {
+  await signIn(page, '2222');
+  await addItem(page, 'Espresso');
+  await payCash(page, '$3.80');
+
+  await page.getByRole('button', { name: 'Tax check' }).click();
+  await expect(page.getByText('Tax document check')).toBeVisible();
+  await expect(page.getByText('Document type')).toBeVisible();
+  await page.getByRole('button', { name: 'Close dialog' }).click();
+
+  await page.getByRole('button', { name: 'Thermal' }).click();
+  // No printer is configured on a fresh server, and the message says how to set one up.
+  await expect(page.getByText(/No printer is set up/)).toBeVisible();
+});
+
+test('customers can be added and found', async ({ page }) => {
+  const name = uniqueName('cust');
+  await signIn(page, '2222');
+  await openTab(page, /More/);
+  await page.getByText('Customers & loyalty').click();
+  await page.getByRole('button', { name: 'New customer' }).click();
+  await page.getByLabel('Name', { exact: true }).fill(name);
+  await page.getByLabel('Mobile').fill('0400000000');
+  await page.getByRole('button', { name: 'Save customer' }).click();
+  await expect(page.getByText('Customer saved')).toBeVisible();
+
+  await page.getByPlaceholder(/Search name/).fill(name);
+  await expect(page.getByText(name)).toBeVisible();
+});
+
+test('a training scenario is scored from the order that was rung up', async ({ page }) => {
+  await signIn(page, '2222');
+  await openTab(page, /More/);
+  await page.getByText(/Scenarios with scoring/).click();
+  const scenario = page.getByText('First sale', { exact: true });
+  await expect(scenario).toBeVisible();
+  await page
+    .getByRole('button', { name: /^Start$/ })
+    .first()
+    .click();
+  await expect(page.getByText('Customer says')).toBeVisible();
+  await page.getByRole('button', { name: 'Open register' }).click();
+
+  await addItem(page, 'Flat White');
+  await payCash(page, '$5.00');
+  await page.getByRole('button', { name: 'New sale' }).click();
+
+  await openTab(page, /More/);
+  await page
+    .getByText(/Scenarios with scoring/)
+    .filter({ visible: true })
+    .click();
+  await page.getByRole('button', { name: 'Check my order' }).click();
+  await expect(page.getByText(/First sale: 100%/)).toBeVisible();
+});
+
+test('managers see the end-of-day report and the inventory list', async ({ page }) => {
+  await signIn(page, '1234');
+  await openTab(page, /Reports/);
+  await page.getByRole('button', { name: /End-of-day/ }).click();
+  await expect(page.getByText('END OF DAY REPORT (Z)')).toBeVisible();
+
+  await page.goto('/');
+  await signIn(page, '1234');
+  await openTab(page, /More/);
+  await page.getByText('Inventory', { exact: true }).click();
+  await expect(page.getByRole('button', { name: /Needs attention/ })).toBeVisible();
+});
+
+test('the customer display works without signing in', async ({ page }) => {
+  await page.goto('/display');
+  await expect(page.getByText('Order status')).toBeVisible();
+  await expect(page.getByText('Preparing')).toBeVisible();
+  await expect(page.getByText('Ready to collect')).toBeVisible();
+});
+
+test('region presets set currency and tax; dark mode keeps the app usable', async ({ page }) => {
+  await signIn(page, '1234');
+  await openTab(page, /More/);
+  await page.getByText('Business settings').click();
+  await page.getByRole('button', { name: 'UK', exact: true }).click();
+  await expect(page.getByLabel('Currency')).toHaveValue('GBP');
+
+  await page.goto('/');
+  await signIn(page, '1234');
+  await openTab(page, /More/);
+  await page.getByRole('button', { name: 'Dark', exact: true }).click();
+  await openTab(page, /More/);
+  await expect(page.getByText('Appearance')).toBeVisible();
+  await page.getByRole('button', { name: 'Light', exact: true }).click();
+  await openTab(page, /More/);
+  await expect(page.getByText('Appearance')).toBeVisible();
+});

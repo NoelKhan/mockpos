@@ -1,3 +1,4 @@
+import { useRouter } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { ScrollView, View } from 'react-native';
 import { addDays, type DailyReport } from '@mockpos/core';
@@ -10,6 +11,7 @@ import { colors, radius, space } from '../../src/ui/theme';
 export default function ReportsScreen() {
   const { today, money } = useFormat();
   const { isWide } = useLayout();
+  const router = useRouter();
   const [date, setDate] = useState<string | undefined>(undefined);
   const todayStr = today();
 
@@ -46,6 +48,12 @@ export default function ReportsScreen() {
           onPress={() => date && date < todayStr && setDate(addDays(date, 1))}
         />
       </View>
+      <Button
+        title="End-of-day (Z) report"
+        icon="document-text-outline"
+        variant="secondary"
+        onPress={() => date && router.push(`/zreport?date=${date}`)}
+      />
       {date !== todayStr ? (
         <Button title="Jump to today" variant="ghost" size="sm" onPress={() => setDate(todayStr)} />
       ) : null}

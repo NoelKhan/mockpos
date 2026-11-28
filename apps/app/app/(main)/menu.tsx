@@ -113,6 +113,16 @@ export default function MenuScreen() {
                             </AppText>
                           </View>
                           {!i.available ? <Badge label="Sold out" tone="danger" /> : null}
+                          {i.available && i.stock !== null ? (
+                            <Badge
+                              label={`${i.stock} left`}
+                              tone={
+                                i.stock <= Math.max(1, Math.ceil(i.parLevel * 0.25))
+                                  ? 'warning'
+                                  : 'neutral'
+                              }
+                            />
+                          ) : null}
                           <Switch
                             accessibilityLabel={`${i.name} available`}
                             value={i.available}

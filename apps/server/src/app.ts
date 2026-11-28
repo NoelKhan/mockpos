@@ -19,6 +19,7 @@ import type { Config } from './config';
 import { ChangeBus } from './changes';
 import { IdempotencyCache } from './idempotency';
 import { randomPin, scryptPinHasher } from './pin-hasher';
+import { PrinterService } from './printer';
 import { buildOpenApi, routes } from './routes';
 import { SqliteRepository } from './sqlite-repository';
 
@@ -57,6 +58,7 @@ export async function buildApp(config: Config, repo?: Repository): Promise<Fasti
 
   const store: Repository = repo ?? new SqliteRepository(config.databasePath);
   const bus = new ChangeBus();
+  const printer = new PrinterService(!production);
   const idempotency = new IdempotencyCache<{ status: number; body: unknown }>();
   const makeEngine = (actor: Actor | null) =>
     new PosEngine({
@@ -174,6 +176,7 @@ export async function buildApp(config: Config, repo?: Repository): Promise<Fasti
               params: (req.params ?? {}) as Record<string, string>,
               query: (req.query ?? {}) as Record<string, string | undefined>,
               signToken: (staffId) => app.jwt.sign({ sub: staffId }),
+              printer,
             }),
           ),
         });

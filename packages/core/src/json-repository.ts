@@ -6,7 +6,17 @@ import {
   type OrderQuery,
   type Repository,
 } from './repository';
-import type { Category, MenuItem, ModifierGroup, Order, Settings, Shift, Staff } from './types';
+import type {
+  Category,
+  Customer,
+  MenuItem,
+  ModifierGroup,
+  Order,
+  Settings,
+  Shift,
+  Staff,
+  StockMovement,
+} from './types';
 
 /** Minimal async string store: AsyncStorage, localStorage, a file, or a Map. */
 export interface KeyValueStore {
@@ -99,6 +109,8 @@ export class JsonStoreRepository implements Repository {
   orders;
   staff;
   shifts;
+  customers;
+  stockMovements;
   private run = createMutex();
   private counters: Record<string, number> | null = null;
   private all: { clear(): Promise<void> }[];
@@ -114,6 +126,8 @@ export class JsonStoreRepository implements Repository {
     this.orders = new JsonOrderCollection(store, k('orders'));
     this.staff = new JsonCollection<Staff>(store, k('staff'));
     this.shifts = new JsonCollection<Shift>(store, k('shifts'));
+    this.customers = new JsonCollection<Customer>(store, k('customers'));
+    this.stockMovements = new JsonCollection<StockMovement>(store, k('stockMovements'));
     this.all = [
       this.categories,
       this.items,
@@ -121,6 +135,8 @@ export class JsonStoreRepository implements Repository {
       this.orders,
       this.staff,
       this.shifts,
+      this.customers,
+      this.stockMovements,
     ];
   }
 

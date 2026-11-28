@@ -11,11 +11,13 @@ export type Permission =
   | 'settings.edit'
   | 'staff.manage'
   | 'reports.view'
-  | 'shift.manage';
+  | 'shift.manage'
+  | 'inventory.manage'
+  | 'printer.use';
 
 const MATRIX: Record<Role, readonly Permission[]> = {
-  cashier: ['sale', 'fulfill', 'void', 'menu.availability', 'shift.manage'],
-  barista: ['fulfill', 'menu.availability'],
+  cashier: ['sale', 'fulfill', 'void', 'menu.availability', 'shift.manage', 'printer.use'],
+  barista: ['fulfill', 'menu.availability', 'inventory.manage'],
   manager: [
     'sale',
     'discount.any',
@@ -28,6 +30,8 @@ const MATRIX: Record<Role, readonly Permission[]> = {
     'staff.manage',
     'reports.view',
     'shift.manage',
+    'inventory.manage',
+    'printer.use',
   ],
 };
 

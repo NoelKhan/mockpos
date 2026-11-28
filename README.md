@@ -4,22 +4,30 @@ A realistic, Square-style POS built for **barista and cafe training**: custom me
 
 It runs as **iPhone/Android app, tablet app, desktop app and web app** from one codebase, so you can feel how the same system behaves on a phone at the counter, a tablet on the bar and a laptop in the back office.
 
-> Payments are simulated and receipts are **not** valid tax invoices. It is a training tool.
+> Payments are simulated and nothing connects to a real payment or tax system. Receipts and tax checks follow public guidance so you can learn the rules, but they are **not** valid tax documents.
 
 ## What you can do with it
 
-| Area               | Features                                                                                                                                                                                                                                                         |
-| ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Register**       | Category tabs, search, modifier sheet (required/optional groups, defaults, price deltas), per-item notes, quantity merge, takeaway/dine-in, name for cup, table number, discounts (cashier limit 20%, manager override)                                          |
-| **Checkout**       | Tip presets/custom, split the bill, cash with quick-tender buttons and change, simulated card terminal (approve/decline), other tender, partial payments                                                                                                         |
-| **Invoice**        | Sequential invoice numbers, GST/VAT inclusive or sales tax exclusive, print, PDF share, copy text                                                                                                                                                                |
-| **Bar / Kitchen**  | Live ticket queue (Queued → Preparing → Ready → Collected), urgency timers, bar vs kitchen filter, recall; **updates appear instantly on every device** (server push)                                                                                            |
-| **Orders**         | Unpaid tabs, edit open orders, void, refund (manager), full payment history                                                                                                                                                                                      |
-| **Menu**           | Mark items sold out (86) from any role, manager editor for items, categories, option groups                                                                                                                                                                      |
-| **Cash drawer**    | Open with float, running expected cash, count and close with variance                                                                                                                                                                                            |
-| **Reports**        | Sales, net, tax, tips, payment mix, top items, categories, sales by hour, day navigation                                                                                                                                                                         |
-| **Staff & roles**  | PIN sign-in, cashier / barista / manager permissions, instant revocation                                                                                                                                                                                         |
-| **Two data modes** | **Offline demo** (everything on the device) or **server** (shared menu, queue and till across devices). If the server drops, the menu stays available, bar taps and sold-out toggles queue up and sync on reconnect, and retried requests never duplicate a sale |
+| Area                    | Features                                                                                                                                                                                                                                                         |
+| ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Register**            | Category tabs, search, modifier sheet (required/optional groups, defaults, price deltas), per-item notes, quantity merge, takeaway/dine-in, name for cup, table number, discounts (cashier limit 20%, manager override)                                          |
+| **Checkout**            | Tip presets/custom, split the bill, cash with quick-tender buttons and change, simulated card terminal (approve/decline), other tender, partial payments                                                                                                         |
+| **Invoice**             | Sequential invoice numbers, GST/VAT inclusive or sales tax exclusive, print, PDF share, copy text                                                                                                                                                                |
+| **Bar / Kitchen**       | Live ticket queue (Queued → Preparing → Ready → Collected), urgency timers, bar vs kitchen filter, recall; **updates appear instantly on every device** (server push)                                                                                            |
+| **Orders**              | Unpaid tabs, edit open orders, void, refund (manager), full payment history                                                                                                                                                                                      |
+| **Menu**                | Mark items sold out (86) from any role, manager editor for items, categories, option groups                                                                                                                                                                      |
+| **Cash drawer**         | Open with float, running expected cash, count and close with variance                                                                                                                                                                                            |
+| **Reports**             | Sales, net, tax, tips, payment mix, top items, categories, sales by hour, day navigation                                                                                                                                                                         |
+| **Staff & roles**       | PIN sign-in, cashier / barista / manager permissions, instant revocation                                                                                                                                                                                         |
+| **Tax documents**       | Region presets (AU, NZ, UK, US, EU), tax ID validators, **Tax check** against the region's invoice rules, gapless invoice numbers, credit/adjustment notes, bill-to details for business customers                                                               |
+| **Refunds**             | Partial refunds by item and quantity, exact tax and tip returned, refund method, restock, credit note per refund                                                                                                                                                 |
+| **Customers & loyalty** | Customer book, stamp card with free-drink redemption, business tax ID on invoices                                                                                                                                                                                |
+| **Inventory**           | Stock and par levels on items and options, auto sell-out, deliveries, waste, counts, reorder list                                                                                                                                                                |
+| **Printing**            | Thermal receipts (ESC/POS) to a LAN printer or the built-in virtual printer, cash drawer kick, printable Z report                                                                                                                                                |
+| **Card terminal**       | Simulated terminal: tap/chip/swipe, PIN over the contactless limit, test cards and decline reasons                                                                                                                                                               |
+| **Customer display**    | Order status screen for a second device (`/display`)                                                                                                                                                                                                             |
+| **Training mode**       | Scored scenarios with stars, time target and a line-by-line check                                                                                                                                                                                                |
+| **Two data modes**      | **Offline demo** (everything on the device) or **server** (shared menu, queue and till across devices). If the server drops, the menu stays available, bar taps and sold-out toggles queue up and sync on reconnect, and retried requests never duplicate a sale |
 
 ## Quick start (about 2 minutes)
 
@@ -107,12 +115,14 @@ npm run dev:app    # Expo dev server for Expo Go
 
 ### Ideas for the next prompts
 
-Receipt printer (ESC/POS over Bluetooth), real card reader sandbox (Stripe Terminal), a full offline sales queue, modifiers that change prep station, happy-hour pricing, loyalty/stamp cards, item photos, inventory and par levels, tip pooling, multi-location, dark mode, accessibility audit, OTA updates with `expo-updates`.
+Bluetooth receipt printers, a full offline sales queue, modifiers that change prep station, happy-hour pricing, item photos, recipes that deduct ingredients, tip pooling, multi-location, accessibility audit, OTA updates with `expo-updates`.
 
 ## Known limitations
 
 - Card payments are simulated; no real money moves.
 - Server push uses long-polling (works everywhere, ~1 request per 25 s per device); reverse proxies must allow 35 s read timeouts.
 - Sales and payments need a connection. Only idempotent actions (bar ticket moves, sold-out toggles) are queued while offline; the menu is cached from the last successful load.
-- Tax invoices are for training and do not satisfy any tax authority's requirements.
+- Tax invoices, tax IDs and the Tax check are for training and do not satisfy any tax authority's requirements. Tax ID validators check format and checksum only (no lookups against ABR, VIES or HMRC).
+- Printing to a network printer needs the server (a phone cannot open raw TCP sockets). Without a server the app shows the receipt a printer would produce. Printer addresses must be on a private network or `virtual`.
+- The card terminal is a sandbox. Test cards are fictional and no card network is contacted.
 - The SQLite driver is Node's built-in `node:sqlite`, which Node still marks experimental (warning is silenced in the container).

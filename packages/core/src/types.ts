@@ -8,6 +8,8 @@ export type OrderStatus = 'open' | 'paid' | 'refunded' | 'void';
 export type Fulfillment = 'queued' | 'preparing' | 'ready' | 'completed';
 export type PaymentMethod = 'cash' | 'card' | 'other';
 export type TaxMode = 'inclusive' | 'exclusive';
+export type Region = 'AU' | 'NZ' | 'UK' | 'US' | 'EU';
+export type CardEntry = 'tap' | 'chip' | 'swipe';
 
 export interface Staff {
   id: string;
@@ -40,6 +42,9 @@ export interface Modifier {
   priceDelta: Cents;
   isDefault: boolean;
   available: boolean;
+  /** Units left; null means stock is not tracked. */
+  stock: number | null;
+  parLevel: number;
 }
 
 export interface ModifierGroup {
@@ -66,6 +71,12 @@ export interface MenuItem {
   taxable: boolean;
   station: Station;
   sortOrder: number;
+  /** Units left; null means stock is not tracked. */
+  stock: number | null;
+  /** Target stock level used to build the reorder list. */
+  parLevel: number;
+  /** Counts towards the loyalty card (one stamp per unit). */
+  loyaltyStamp: boolean;
 }
 
 export interface Catalog {
@@ -91,6 +102,67 @@ export interface Settings {
   invoicePrefix: string;
   receiptFooter: string;
   requireOpenShift: boolean;
+  /** Decides invoice wording and the compliance rules used by the validator. */
+  region: Region;
+  tables: { label: string; seats: number }[];
+  loyaltyEnabled: boolean;
+  loyaltyStampsForReward: number;
+  /** Network thermal printer (ESC/POS over TCP). Use "virtual" to simulate one. Empty disables. */
+  printerHost: string;
+  printerPort: number;
+}
+
+export interface Customer {
+  id: string;
+  name: string;
+  phone: string;
+  email: string;
+  businessName: string;
+  /** ABN / GST number / VAT number to print on tax invoices. */
+  taxId: string;
+  address: string;
+  stamps: number;
+  lifetimeStamps: number;
+  visits: number;
+  spend: Cents;
+  notes: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface Buyer {
+  name: string;
+  taxId: string;
+  email: string;
+  address: string;
+}
+
+export interface CardDetails {
+  brand: string;
+  last4: string;
+  entry: CardEntry;
+  authCode: string;
+  rrn: string;
+  terminalId: string;
+  pinVerified: boolean;
+}
+
+export type StockTarget = 'item' | 'modifier';
+export type StockMovementType = 'sale' | 'delivery' | 'count' | 'waste' | 'refund';
+
+export interface StockMovement {
+  id: string;
+  targetType: StockTarget;
+  targetId: string;
+  name: string;
+  type: StockMovementType;
+  delta: number;
+  balance: number;
+  reason: string;
+  staffId: string;
+  staffName: string;
+  orderId: string | null;
+  at: string;
 }
 
 export interface OrderLineModifier {
@@ -114,6 +186,7 @@ export interface OrderLine {
   note: string;
   /** (unitPrice + modifiers) * quantity. */
   lineTotal: Cents;
+  loyaltyStamp: boolean;
 }
 
 export interface Discount {
@@ -142,18 +215,37 @@ export interface Payment {
   tendered: Cents;
   change: Cents;
   reference: string;
+  /** Present for simulated card terminal payments. */
+  card?: CardDetails;
   staffId: string;
   shiftId: string | null;
   createdAt: string;
 }
 
+export interface RefundLine {
+  lineId: string;
+  name: string;
+  quantity: number;
+  amount: Cents;
+  tax: Cents;
+}
+
 export interface Refund {
+  id: string;
   at: string;
   byStaffId: string;
   reason: string;
+  /** Goods + tax refunded (excludes tip). */
   amount: Cents;
+  tax: Cents;
+  tip: Cents;
+  method: PaymentMethod;
   cashAmount: Cents;
   shiftId: string | null;
+  lines: RefundLine[];
+  /** Credit / adjustment note number issued for this refund. */
+  creditNoteNumber: string | null;
+  restocked: boolean;
 }
 
 export interface Order {
@@ -179,7 +271,18 @@ export interface Order {
   staffId: string;
   staffName: string;
   voidReason: string;
-  refund: Refund | null;
+  /** Legacy single refund from v0.2 data; normalised into `refunds`. */
+  refund?: Refund | null;
+  refunds: Refund[];
+  /** Total returned to the customer, tip included. */
+  refundedTotal: Cents;
+  /** Business dates on which refunds were made (for reports). */
+  refundDates: string[];
+  customerId: string | null;
+  buyer: Buyer;
+  loyalty: { earned: number; redeemed: boolean; rewardValue: Cents };
+  /** True once stock levels have been reduced for this order. */
+  stockApplied: boolean;
   createdAt: string;
   updatedAt: string;
   paidAt: string | null;
@@ -234,11 +337,84 @@ export interface DailyReport {
   netSales: Cents;
   tips: Cents;
   averageOrder: Cents;
-  refunds: { count: number; amount: Cents };
+  /** Refunds made on this date (they may relate to earlier sales). */
+  refunds: { count: number; amount: Cents; tax: Cents; tips: Cents };
+  /** Sales minus refunds made on the date. */
+  afterRefunds: { total: Cents; tax: Cents; exTax: Cents };
   byPayment: Record<PaymentMethod, { count: number; amount: Cents; tips: Cents }>;
   topItems: ReportLineItem[];
   byCategory: ReportLineItem[];
   hourly: { hour: number; orders: number; revenue: Cents }[];
+}
+
+export interface ZReportShift {
+  openedByName: string;
+  openedAt: string;
+  closedAt: string | null;
+  openingFloat: Cents;
+  cashSales: Cents;
+  cashTips: Cents;
+  cashRefunds: Cents;
+  expected: Cents;
+  counted: Cents | null;
+  variance: Cents | null;
+}
+
+/** End-of-day (Z) report: the figures a manager signs off and an accountant files. */
+export interface ZReport {
+  date: string;
+  generatedAt: string;
+  business: { name: string; address: string; taxId: string };
+  region: Region;
+  currency: string;
+  locale: string;
+  timezone: string;
+  taxName: string;
+  taxRate: number;
+  taxMode: TaxMode;
+  sales: {
+    orders: number;
+    gross: Cents;
+    discounts: Cents;
+    tax: Cents;
+    exTax: Cents;
+    total: Cents;
+    tips: Cents;
+  };
+  payments: Record<PaymentMethod, { count: number; amount: Cents; tips: Cents }>;
+  refunds: { count: number; amount: Cents; tax: Cents; tips: Cents; creditNotes: string[] };
+  voids: { count: number; amount: Cents };
+  net: { total: Cents; tax: Cents; exTax: Cents };
+  invoices: { first: string | null; last: string | null; count: number; missing: string[] };
+  drawer: { shifts: ZReportShift[]; totalVariance: Cents };
+  loyalty: { stampsIssued: number; rewardsRedeemed: number };
+  topItems: ReportLineItem[];
+}
+
+export interface PickupBoard {
+  preparing: { number: number; name: string }[];
+  ready: { number: number; name: string }[];
+  updatedAt: string;
+}
+
+export type ComplianceStatus = 'pass' | 'fail' | 'warn' | 'info';
+
+export interface ComplianceCheck {
+  id: string;
+  label: string;
+  status: ComplianceStatus;
+  detail: string;
+}
+
+export interface ComplianceReport {
+  region: Region;
+  regime: string;
+  documentType: string;
+  checks: ComplianceCheck[];
+  /** True when nothing failed. Warnings do not block. */
+  compliant: boolean;
+  failed: number;
+  warnings: number;
 }
 
 export interface InvoiceLine {
@@ -251,9 +427,14 @@ export interface InvoiceLine {
 }
 
 export interface Invoice {
+  kind: 'invoice' | 'credit_note';
   number: string;
+  /** Original invoice number when this document is a credit note. */
+  relatesTo: string | null;
   title: string;
-  status: 'PAID' | 'UNPAID' | 'REFUNDED' | 'VOID';
+  status: 'PAID' | 'UNPAID' | 'REFUNDED' | 'PART REFUNDED' | 'VOID';
+  region: Region;
+  buyer: Buyer;
   issuedAt: string;
   orderNumber: number;
   orderType: OrderType;
@@ -274,6 +455,7 @@ export interface Invoice {
     tendered: Cents;
     change: Cents;
     reference: string;
+    card?: CardDetails;
   }[];
   balanceDue: Cents;
   footer: string;

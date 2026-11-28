@@ -96,3 +96,7 @@ Code signing/notarisation is not configured. Point the shell at a server with `M
 | Browser/desktop shows CORS errors                 | Add the page origin to `CORS_ORIGINS`                                                                                        |
 | Server exits at start in production               | `JWT_SECRET` missing/short                                                                                                   |
 | "Open a shift" when paying                        | Expected: **More → Cash drawer & shift → Open shift** (or turn off _Require an open shift_ in Settings)                      |
+
+## Receipt printers
+
+Printing is done by the server, not the phone. In **Business settings -> Receipt printer** enter the printer's private LAN address (for example `192.168.1.50`, port `9100`) or `virtual` to keep jobs in memory and show the paper preview. Public addresses are rejected so the server cannot be used to reach arbitrary hosts, and loopback addresses are only allowed outside production. Run the server on the same network as the printer (a cloud host cannot reach a printer behind your router). Printing was tested against a local TCP listener, not physical hardware.

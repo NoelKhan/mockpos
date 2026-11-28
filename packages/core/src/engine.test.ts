@@ -253,7 +253,11 @@ describe('payments, invoices and shifts', () => {
     const manager = await as('1234');
     const refunded = await manager.refundOrder(order.id, 'wrong drink');
     expect(refunded).toMatchObject({ status: 'refunded' });
-    expect(refunded.refund?.cashAmount).toBe(order.totals.total);
+    expect(refunded.refunds[0]).toMatchObject({
+      cashAmount: order.totals.total,
+      method: 'cash',
+      creditNoteNumber: 'CN-20261009-0001',
+    });
     expect((await manager.getCurrentShift())?.cashRefunds).toBe(order.totals.total);
   });
 
@@ -428,17 +432,20 @@ describe('reports', () => {
     const report = await (await as('1234')).getDailyReport();
     expect(report).toMatchObject({
       date: '2026-10-09',
-      orderCount: 2,
-      total: 2640,
+      // Sales include the croissant order that was refunded later the same day.
+      orderCount: 3,
+      total: 3140,
       tips: 200,
-      tax: 240,
-      netSales: 2400,
-      averageOrder: 1320,
-      refunds: { count: 1, amount: 500 },
+      tax: 285,
+      netSales: 2855,
+      averageOrder: 1047,
+      refunds: { count: 1, amount: 500, tax: 45 },
+      afterRefunds: { total: 2640, tax: 240, exTax: 2400 },
     });
     expect(report.byPayment.cash).toMatchObject({ count: 1, amount: 1320 });
+    expect(report.byPayment.card).toMatchObject({ count: 2, amount: 1820 });
     expect(report.topItems[0]).toMatchObject({ name: 'Flat White', quantity: 4 });
-    expect(report.hourly[12]).toMatchObject({ orders: 2 });
+    expect(report.hourly[12]).toMatchObject({ orders: 3 });
     await expectError((await as('2222')).getDailyReport(), 'FORBIDDEN');
   });
 });

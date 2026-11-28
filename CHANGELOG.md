@@ -2,6 +2,33 @@
 
 All notable changes to MockPOS. Versioning follows [SemVer](https://semver.org/).
 
+## [0.3.0] - 2026-10-10
+
+Realism release: tax documents, refunds, stock, loyalty, printing and a scored training mode. Payments remain simulated; nothing connects to a real payment or tax system.
+
+### Added
+
+- Tax documents per region (AU, NZ, UK, US, EU): region presets, wording (TAX INVOICE, VAT INVOICE, RECEIPT...), tax ID validators (ABN checksum, NZ IRD, UK VAT, EIN, EU VAT format) and a **Tax check** that lists what a compliant document must contain and what is missing.
+- Gapless invoice numbers per trading day; credit / adjustment notes numbered separately.
+- Partial refunds by item and quantity with exact tax and tip returned, refund method, restock option, a full audit trail on the order and a credit note per refund.
+- Customers with business name, tax ID, address and notes; bill-to details on invoices; "Billed to" on orders.
+- Loyalty stamp card (configurable stamps for a free drink) with redeem at the register.
+- Inventory: stock and par levels on items and options, automatic sell-out at zero, deliveries, waste and stock counts, movement history, reorder list, restock on refund.
+- Tables list with quick picks for dine-in orders.
+- End-of-day (Z) report: sales, tax, payments, refunds, voids, drawer variance, invoice sequence check, loyalty; print, PDF, text and thermal.
+- Thermal printing: ESC/POS encoder, server-side TCP printer (LAN addresses only), a virtual printer that keeps the paper preview, test print and cash drawer kick.
+- Card terminal sandbox: tap / chip / swipe, contactless limit with PIN prompt, test cards for approve, insufficient funds, generic decline, expired, stolen and timeout, auth code, RRN and terminal ID printed on receipts.
+- Customer display (`/display`, no sign-in): preparing and ready-to-collect order numbers for a second screen.
+- Training mode: six scored scenarios (beginner to advanced) with a per-line check, stars, time target and history.
+- Dark mode with a saved preference.
+- 25 end-to-end tests (8 new) and 140+ unit tests.
+
+### Changed
+
+- Refund API accepts either a reason (full refund) or an object with lines, method, reason and restock.
+- Card payments now go through the terminal sandbox instead of a single approve/decline toggle.
+- Existing data migrates automatically (single refunds become refund lists; SQLite gains customers, stock movements and refund dates).
+
 ## [0.2.0] - 2026-10-09
 
 ### Added

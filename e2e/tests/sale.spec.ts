@@ -27,6 +27,7 @@ test('a split bill stays open until the balance reaches zero', async ({ page }) 
   await addItem(page, 'Latte'); // defaults: regular size, full cream => $5.00
   await page.getByText('Charge $5.00').click();
 
+  await page.getByRole('tab', { name: 'Cash' }).click();
   await page.getByRole('button', { name: '1 of 2' }).click();
   await expect(page.getByText('Complete $2.50')).toBeVisible();
   await page.getByText('Complete $2.50').click();
@@ -37,15 +38,30 @@ test('a split bill stays open until the balance reaches zero', async ({ page }) 
   await expect(page.getByText('Payment complete')).toBeVisible();
 });
 
+test('a card payment runs through the simulated terminal and prints the card on the receipt', async ({
+  page,
+}) => {
+  await signIn(page, '2222');
+  await addItem(page, 'Espresso');
+  await page.getByText('Charge $3.80').click();
+  await page.getByText('Charge card $3.80').click();
+
+  await expect(page.getByText(/Card terminal/)).toBeVisible();
+  await expect(page.getByText(/Approved/)).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByText('Payment complete')).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByText(/\*\*\*\*4242/)).toBeVisible();
+});
+
 test('a declined card does not charge and cash still works', async ({ page }) => {
   await signIn(page, '2222');
   await addItem(page, 'Espresso');
   await page.getByText('Charge $3.80').click();
+  await page.getByRole('button', { name: 'Insufficient funds' }).click();
+  await page.getByText('Charge card $3.80').click();
 
-  await page.getByRole('tab', { name: 'Decline' }).click();
-  await page.getByText('Complete $3.80').click();
-  await expect(page.getByText(/Card declined/)).toBeVisible();
+  await expect(page.getByText(/Insufficient funds \(code 51\)/)).toBeVisible({ timeout: 15_000 });
   await expect(page.getByText('Payment complete')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Cancel card payment' }).click();
 
   await page.getByRole('tab', { name: 'Cash' }).click();
   await page.getByText('Complete $3.80').click();

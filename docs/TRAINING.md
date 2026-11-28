@@ -50,6 +50,30 @@ After a few drills open **Reports**. Reconcile: total sales vs cash + card, tax 
 
 Add a category _Specials_, an item _Pumpkin Spice Latte_ with Size and Milk required, a new option group _Sweetener_ (honey +30c, stevia, none), and a $1 "own cup" discount if it is missing. Order it from the phone.
 
+## Drill 9: scored scenarios
+
+Open **More -> Training**, pick a scenario, ring the order exactly as the customer asked, pay it, then press **Check my order**. You get a score, stars and a line-by-line list of what you got wrong. Repeat until the beginner scenarios are three stars and under their time target, then try the advanced one (regular customer with stamps).
+
+## Drill 10: partial refund and credit note (Manager)
+
+Sell two different drinks, then **Orders -> the order -> Refund** and refund one of them with a reason. Open the credit note and check: does the tax shown equal the tax that was charged for that drink? Refund the other drink too and confirm the two credit notes add up to the invoice. Run **Tax check** on the credit note.
+
+## Drill 11: tax invoice rules
+
+In **More -> Business settings** pick a region (AU, NZ, UK, US, EU) and enter a tax ID. Ring a sale above the full invoice threshold and run **Tax check**. Remove the business tax ID and run it again. Add a customer with a business tax ID, attach them at the register, and see what changes on the invoice. Which details does each region require, and why?
+
+## Drill 12: stock and the reorder list
+
+Turn on **Track stock** for Oat milk (an option) and one pastry, set a small par level, then sell until they run low. Use **More -> Inventory** to record a delivery, a waste event and a stock count. Does the reorder list match par minus on-hand?
+
+## Drill 13: card terminal
+
+Pay by card using each test card and entry method. Over the contactless limit the terminal asks for the PIN (training PIN: 1234). Try insufficient funds, expired and stolen cards. What do you tell the customer, and what must you never say?
+
+## Drill 14: end of day
+
+Open **Reports -> End-of-day (Z) report**. Reconcile takings, tax, refunds and drawer variance, check the invoice sequence has no gaps, then print it on the virtual printer (set the printer host to `virtual` in settings).
+
 ## Glossary
 
 - **86 / 86'd**: out of stock, remove from sale.
@@ -62,4 +86,9 @@ Add a category _Specials_, an item _Pumpkin Spice Latte_ with Size and Milk requ
 - **Variance**: counted cash minus expected cash at close.
 - **GST/VAT inclusive**: the displayed price already contains tax; **exclusive** (US sales tax) adds it at the end.
 - **Modifier**: an option on an item (size, milk, shot, syrup).
+- **Z report**: end-of-day report that closes the trading day's figures.
+- **Credit / adjustment note**: the document that reverses all or part of an invoice after a refund.
+- **Par level**: the stock you aim to have on the shelf; reorder up to it.
+- **Stamp card**: loyalty scheme where each eligible drink earns a stamp.
+- **ESC/POS**: the command language of thermal receipt printers.
 - **Pour**/**shot**: espresso measure; extra shots are priced as modifiers.

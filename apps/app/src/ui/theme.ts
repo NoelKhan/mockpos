@@ -1,4 +1,6 @@
-export const colors = {
+type Palette = Record<keyof typeof light, string>;
+
+const light = {
   bg: '#F6F1EA',
   surface: '#FFFFFF',
   surfaceAlt: '#EFE7DC',
@@ -19,7 +21,56 @@ export const colors = {
   infoSoft: '#DCEBF2',
   white: '#FFFFFF',
   overlay: 'rgba(30, 20, 12, 0.5)',
-} as const;
+};
+
+const dark: Palette = {
+  bg: '#17120E',
+  surface: '#241C16',
+  surfaceAlt: '#2F251D',
+  primary: '#9C6B43',
+  primaryDark: '#2B1F16',
+  primarySoft: '#3A2B1F',
+  accent: '#E09A5B',
+  text: '#F3EBE2',
+  textMuted: '#B3A394',
+  border: '#3D3128',
+  success: '#2F8A57',
+  successSoft: '#1D3A2A',
+  warning: '#C48A1F',
+  warningSoft: '#3F3115',
+  danger: '#D0524A',
+  dangerSoft: '#4A2420',
+  info: '#4C94B8',
+  infoSoft: '#1F3A48',
+  white: '#FFFFFF',
+  overlay: 'rgba(0, 0, 0, 0.65)',
+};
+
+export type ThemeMode = 'light' | 'dark';
+
+/**
+ * Mutable on purpose: components read `colors.x` while rendering, so switching theme only needs the
+ * values changed and the UI remounted. Module-level style sheets rebuild through `onThemeChange`.
+ */
+export const colors: Palette = { ...light };
+
+let mode: ThemeMode = 'light';
+const listeners = new Set<() => void>();
+
+export function getThemeMode(): ThemeMode {
+  return mode;
+}
+
+export function applyTheme(next: ThemeMode): void {
+  mode = next;
+  Object.assign(colors, next === 'dark' ? dark : light);
+  listeners.forEach((fn) => fn());
+}
+
+export function onThemeChange(fn: () => void): () => void {
+  listeners.add(fn);
+  return () => listeners.delete(fn);
+}
 
 export const space = { xs: 4, sm: 8, md: 12, lg: 16, xl: 24, xxl: 32 } as const;
 export const radius = { sm: 8, md: 12, lg: 16, pill: 999 } as const;

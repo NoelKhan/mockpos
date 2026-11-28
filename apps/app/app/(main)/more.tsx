@@ -6,10 +6,11 @@ import { ENV, ENV_LABEL } from '../../src/config/env';
 import { ORDER_KEYS, usePosMutation, useShift } from '../../src/hooks/queries';
 import { buildRush } from '../../src/features/practice/rush';
 import { usePos } from '../../src/services/pos';
-import { AppText, Badge, Button, Card, Divider, Row } from '../../src/ui/components';
+import { AppText, Badge, Button, Card, Chip, Divider, Row } from '../../src/ui/components';
 import type { IconName } from '../../src/ui/components';
 import { useFeedback } from '../../src/ui/feedback';
-import { colors, space } from '../../src/ui/theme';
+import { colors, getThemeMode, space } from '../../src/ui/theme';
+import { setThemeMode } from '../../src/ui/themeStorage';
 
 function NavCard({
   icon,
@@ -97,6 +98,22 @@ export default function MoreScreen() {
           onPress={() => router.push('/shift')}
         />
       ) : null}
+      {can(role, 'sale') ? (
+        <NavCard
+          icon="heart-outline"
+          title="Customers & loyalty"
+          subtitle="Regulars, stamps and business tax IDs"
+          onPress={() => router.push('/customers')}
+        />
+      ) : null}
+      {can(role, 'inventory.manage') ? (
+        <NavCard
+          icon="cube-outline"
+          title="Inventory"
+          subtitle="Stock levels, deliveries, waste and reorder list"
+          onPress={() => router.push('/inventory')}
+        />
+      ) : null}
       {can(role, 'staff.manage') ? (
         <NavCard
           icon="people-outline"
@@ -113,6 +130,34 @@ export default function MoreScreen() {
           onPress={() => router.push('/settings')}
         />
       ) : null}
+      <NavCard
+        icon="school-outline"
+        title="Training"
+        subtitle="Scenarios with scoring, plus practice rush"
+        onPress={() => router.push('/training')}
+      />
+      <NavCard
+        icon="tv-outline"
+        title="Customer display"
+        subtitle="Order status screen for a second device"
+        onPress={() => router.push('/display')}
+      />
+      <Card style={{ flexDirection: 'row', alignItems: 'center', gap: space.md }}>
+        <Ionicons name="contrast-outline" size={24} color={colors.primary} />
+        <AppText bold style={{ flex: 1 }}>
+          Appearance
+        </AppText>
+        <Chip
+          label="Light"
+          selected={getThemeMode() === 'light'}
+          onPress={() => void setThemeMode('light')}
+        />
+        <Chip
+          label="Dark"
+          selected={getThemeMode() === 'dark'}
+          onPress={() => void setThemeMode('dark')}
+        />
+      </Card>
       <NavCard
         icon="cloud-outline"
         title="Server connection"

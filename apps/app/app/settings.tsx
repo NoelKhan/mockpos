@@ -1,8 +1,17 @@
 import { useState } from 'react';
 import { ScrollView, View } from 'react-native';
-import type { Settings } from '@mockpos/core';
+import {
+  REGION_PRESETS,
+  TAX_ID_LABEL,
+  validateTaxId,
+  type Region,
+  type Settings,
+} from '@mockpos/core';
 import { usePosMutation, useSettings } from '../src/hooks/queries';
+import { useFeedback } from '../src/ui/feedback';
 import { AppText, Button, Chip, TextField } from '../src/ui/components';
+import { usePos } from '../src/services/pos';
+import { PrinterPreviewSheet, usePrinter } from '../src/services/printing';
 import { QueryBoundary } from '../src/ui/QueryBoundary';
 import { space } from '../src/ui/theme';
 import { ToggleRow } from '../src/ui/ToggleRow';
@@ -17,7 +26,13 @@ function SettingsForm({ initial }: { initial: Settings }) {
     ...initial,
     taxRate: String(initial.taxRate),
     tipPresets: initial.tipPresets.join(', '),
+    tables: initial.tables.map((t) => `${t.label}:${t.seats}`).join(', '),
+    loyaltyStamps: String(initial.loyaltyStampsForReward),
+    printerPort: String(initial.printerPort),
   });
+  const { api } = usePos();
+  const printer = usePrinter();
+  const { toastError } = useFeedback();
   const set = <K extends keyof typeof form>(key: K, value: (typeof form)[K]) =>
     setForm((f) => ({ ...f, [key]: value }));
   const save = usePosMutation(
@@ -33,7 +48,36 @@ function SettingsForm({ initial }: { initial: Settings }) {
     .split(',')
     .map((t) => parseInt(t.trim(), 10))
     .filter((n) => Number.isFinite(n) && n > 0);
+  const tables = form.tables
+    .split(',')
+    .map((t) => t.trim())
+    .filter(Boolean)
+    .map((t) => {
+      const [label = '', seats = '4'] = t.split(':');
+      return {
+        label: label.trim().slice(0, 20),
+        seats: Math.min(50, Math.max(1, parseInt(seats, 10) || 4)),
+      };
+    })
+    .filter((t) => t.label)
+    .slice(0, 40);
+  const stampsForReward = Math.min(100, Math.max(1, parseInt(form.loyaltyStamps, 10) || 10));
+  const port = parseInt(form.printerPort, 10);
+  const taxCheck = form.taxId.trim() ? validateTaxId(form.region, form.taxId) : null;
+  const applyRegion = (region: Region) => {
+    const preset = REGION_PRESETS[region];
+    setForm((f) => ({
+      ...f,
+      ...preset.patch,
+      taxRate: String(preset.patch.taxRate),
+      timezone: preset.patch.timezone ?? f.timezone,
+    }));
+  };
+  const { loyaltyStamps: _stamps, ...rest } = form;
   const valid =
+    Number.isInteger(port) &&
+    port > 0 &&
+    port < 65536 &&
     form.businessName.trim().length > 0 &&
     Number.isFinite(rate) &&
     rate >= 0 &&
@@ -51,7 +95,20 @@ function SettingsForm({ initial }: { initial: Settings }) {
       }}
       keyboardShouldPersistTaps="handled"
     >
-      <AppText variant="label">Business (printed on invoices)</AppText>
+      <AppText variant="label">Region</AppText>
+      <View style={{ flexDirection: 'row', gap: space.sm, flexWrap: 'wrap' }}>
+        {(Object.keys(REGION_PRESETS) as Region[]).map((r) => (
+          <Chip key={r} label={r} selected={form.region === r} onPress={() => applyRegion(r)} />
+        ))}
+      </View>
+      <AppText variant="caption">
+        {REGION_PRESETS[form.region].label}. {REGION_PRESETS[form.region].note} Choosing a region
+        sets currency, tax and wording and the rules the tax check uses.
+      </AppText>
+
+      <AppText variant="label" style={{ marginTop: space.md }}>
+        Business (printed on invoices)
+      </AppText>
       <TextField
         label="Business name"
         value={form.businessName}
@@ -71,10 +128,16 @@ function SettingsForm({ initial }: { initial: Settings }) {
         maxLength={40}
       />
       <TextField
-        label="Tax ID (ABN / VAT / EIN)"
+        label={`Tax ID (${TAX_ID_LABEL[form.region]})`}
         value={form.taxId}
         onChangeText={(v) => set('taxId', v)}
         maxLength={40}
+        error={taxCheck && !taxCheck.valid ? taxCheck.reason : undefined}
+        hint={
+          taxCheck?.valid
+            ? `Valid: ${taxCheck.formatted}`
+            : `Example: ${REGION_PRESETS[form.region].sampleTaxId}`
+        }
       />
       <TextField
         label="Receipt footer"
@@ -166,12 +229,93 @@ function SettingsForm({ initial }: { initial: Settings }) {
         maxLength={8}
         autoCapitalize="characters"
       />
+      <TextField
+        label="Tables (label:seats, ...)"
+        value={form.tables}
+        onChangeText={(v) => set('tables', v)}
+        placeholder="1:2, 2:2, 3:4"
+        hint="Shown as quick picks for dine-in orders."
+      />
       <ToggleRow
         label="Require an open shift"
         hint="Payments are blocked until the till is opened."
         value={form.requireOpenShift}
         onChange={(v) => set('requireOpenShift', v)}
       />
+
+      <AppText variant="label" style={{ marginTop: space.md }}>
+        Loyalty
+      </AppText>
+      <ToggleRow
+        label="Stamp card"
+        hint="Eligible drinks earn a stamp. Enough stamps give a free drink."
+        value={form.loyaltyEnabled}
+        onChange={(v) => set('loyaltyEnabled', v)}
+      />
+      {form.loyaltyEnabled ? (
+        <TextField
+          label="Stamps for a free drink"
+          value={form.loyaltyStamps}
+          onChangeText={(v) => set('loyaltyStamps', v.replace(/\D/g, ''))}
+          keyboardType="number-pad"
+          maxLength={3}
+        />
+      ) : null}
+
+      <AppText variant="label" style={{ marginTop: space.md }}>
+        Receipt printer
+      </AppText>
+      <View style={{ flexDirection: 'row', gap: space.md }}>
+        <View style={{ flex: 2 }}>
+          <TextField
+            label="Host"
+            value={form.printerHost}
+            onChangeText={(v) => set('printerHost', v)}
+            autoCapitalize="none"
+            autoCorrect={false}
+            placeholder="virtual or 192.168.1.50"
+            hint="Server mode only. Type virtual to simulate a printer. Private LAN addresses only."
+          />
+        </View>
+        <View style={{ flex: 1 }}>
+          <TextField
+            label="Port"
+            value={form.printerPort}
+            onChangeText={(v) => set('printerPort', v.replace(/\D/g, ''))}
+            keyboardType="number-pad"
+            maxLength={5}
+          />
+        </View>
+      </View>
+      {api.printDocument ? (
+        <View style={{ flexDirection: 'row', gap: space.sm }}>
+          <Button
+            style={{ flex: 1 }}
+            title="Test print"
+            variant="secondary"
+            icon="print-outline"
+            onPress={() =>
+              void printer.print(
+                { kind: 'test' },
+                'MockPOS test print\nIf you can read this, the printer works.',
+                'Test print',
+              )
+            }
+          />
+          <Button
+            style={{ flex: 1 }}
+            title="Open drawer"
+            variant="secondary"
+            icon="lock-open-outline"
+            onPress={() =>
+              void api.printDocument?.({ kind: 'drawer', openDrawer: true }).catch(toastError)
+            }
+          />
+        </View>
+      ) : (
+        <AppText variant="caption">Connect to a server to use a network printer.</AppText>
+      )}
+      <PrinterPreviewSheet preview={printer.preview} onClose={printer.closePreview} />
 
       <Button
         title="Save settings"
@@ -180,7 +324,10 @@ function SettingsForm({ initial }: { initial: Settings }) {
         loading={save.pending}
         onPress={() =>
           void save.run({
-            ...form,
+            ...rest,
+            tables,
+            loyaltyStampsForReward: stampsForReward,
+            printerPort: port,
             taxRate: rate,
             tipPresets: tips.slice(0, 5),
             currency: form.currency.toUpperCase(),

@@ -94,12 +94,64 @@ export function useOrder(id: string | undefined) {
   });
 }
 
-export function useInvoice(id: string | undefined) {
+/** The invoice for an order, or one of its credit notes when `refundId` is given. */
+export function useInvoice(id: string | undefined, refundId?: string) {
   const { api, session } = usePos();
   return useQuery({
-    queryKey: ['invoice', id],
-    queryFn: () => api.getInvoice(id as string),
+    queryKey: ['invoice', id, refundId ?? null],
+    queryFn: () =>
+      refundId ? api.getCreditNote(id as string, refundId) : api.getInvoice(id as string),
     enabled: !!session && !!id,
+  });
+}
+
+export function useCompliance(id: string | undefined, refundId?: string, enabled = true) {
+  const { api, session } = usePos();
+  return useQuery({
+    queryKey: ['compliance', id, refundId ?? null],
+    queryFn: () => api.getCompliance(id as string, refundId),
+    enabled: !!session && !!id && enabled,
+  });
+}
+
+export function useCustomers(search: string, enabled = true) {
+  const { api, session } = usePos();
+  return useQuery({
+    queryKey: ['customers', search],
+    queryFn: () => api.listCustomers(search),
+    enabled: !!session && enabled,
+    placeholderData: (previous) => previous,
+  });
+}
+
+export function useInventory() {
+  const { api, session } = usePos();
+  return useQuery({
+    queryKey: ['inventory'],
+    queryFn: () => api.getInventory(),
+    enabled: !!session,
+    refetchInterval: 30_000,
+  });
+}
+
+export function useZReport(date: string | undefined) {
+  const { api, session } = usePos();
+  return useQuery({
+    queryKey: ['zreport', date],
+    queryFn: () => api.getZReport(date),
+    enabled: !!session && !!date,
+  });
+}
+
+/** Customer-facing pickup screen: works without signing in. */
+export function usePickupBoard() {
+  const { api, ready } = usePos();
+  return useQuery({
+    queryKey: ['pickup-board'],
+    queryFn: () => api.getPickupBoard(),
+    enabled: ready,
+    refetchInterval: 3000,
+    retry: true,
   });
 }
 
@@ -206,8 +258,19 @@ export function usePosMutation<A, R>(
   return { run, pending: mutation.isPending };
 }
 
-export const ORDER_KEYS: QueryKey[] = [['orders'], ['order'], ['invoice'], ['shift'], ['report']];
-export const CATALOG_KEYS: QueryKey[] = [['catalog']];
+export const ORDER_KEYS: QueryKey[] = [
+  ['orders'],
+  ['order'],
+  ['invoice'],
+  ['compliance'],
+  ['shift'],
+  ['report'],
+  ['zreport'],
+  ['inventory'],
+  ['customers'],
+  ['pickup-board'],
+];
+export const CATALOG_KEYS: QueryKey[] = [['catalog'], ['inventory']];
 
 /** Instantly reflects a fulfillment change in cached order lists. */
 export function applyFulfillment(qc: QueryClient, orderId: string, to: Fulfillment) {

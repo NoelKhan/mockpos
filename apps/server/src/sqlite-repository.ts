@@ -5,6 +5,7 @@ import {
   createMutex,
   type Category,
   type Collection,
+  type Customer,
   type MenuItem,
   type ModifierGroup,
   type Order,
@@ -14,6 +15,7 @@ import {
   type Settings,
   type Shift,
   type Staff,
+  type StockMovement,
 } from '@mockpos/core';
 
 type Row = { json: string };
@@ -53,10 +55,11 @@ class SqliteOrderCollection extends SqliteCollection<Order> implements OrderColl
   override async put(o: Order) {
     this.db
       .prepare(
-        `INSERT INTO orders (id, business_date, paid_date, status, fulfillment, created_at, json)
-         VALUES (?, ?, ?, ?, ?, ?, ?)
+        `INSERT INTO orders (id, business_date, paid_date, status, fulfillment, created_at, refund_dates, json)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(id) DO UPDATE SET business_date = excluded.business_date, paid_date = excluded.paid_date,
-           status = excluded.status, fulfillment = excluded.fulfillment, json = excluded.json`,
+           status = excluded.status, fulfillment = excluded.fulfillment, refund_dates = excluded.refund_dates,
+           json = excluded.json`,
       )
       .run(
         o.id,
@@ -65,6 +68,8 @@ class SqliteOrderCollection extends SqliteCollection<Order> implements OrderColl
         o.status,
         o.fulfillment,
         o.createdAt,
+        // Pipe-delimited so a date can be matched with LIKE '%|2026-10-09|%'.
+        o.refundDates?.length ? `|${o.refundDates.join('|')}|` : '',
         JSON.stringify(o),
       );
   }
@@ -79,6 +84,10 @@ class SqliteOrderCollection extends SqliteCollection<Order> implements OrderColl
     if (q.paidDate) {
       where.push('paid_date = ?');
       params.push(q.paidDate);
+    }
+    if (q.refundDate) {
+      where.push('refund_dates LIKE ?');
+      params.push(`%|${q.refundDate.replace(/[^0-9-]/g, '')}|%`);
     }
     if (q.statuses?.length) {
       where.push(`status IN (${q.statuses.map(() => '?').join(',')})`);
@@ -110,11 +119,14 @@ const SCHEMA = `
     status TEXT NOT NULL,
     fulfillment TEXT NOT NULL,
     created_at TEXT NOT NULL,
+    refund_dates TEXT NOT NULL DEFAULT '',
     json TEXT NOT NULL
   );
   CREATE INDEX IF NOT EXISTS idx_orders_business_date ON orders (business_date);
   CREATE INDEX IF NOT EXISTS idx_orders_paid_date ON orders (paid_date);
   CREATE INDEX IF NOT EXISTS idx_orders_status ON orders (status, fulfillment);
+  CREATE TABLE IF NOT EXISTS customers (id TEXT PRIMARY KEY, json TEXT NOT NULL);
+  CREATE TABLE IF NOT EXISTS stock_movements (id TEXT PRIMARY KEY, json TEXT NOT NULL);
   CREATE TABLE IF NOT EXISTS settings (id INTEGER PRIMARY KEY CHECK (id = 1), json TEXT NOT NULL);
   CREATE TABLE IF NOT EXISTS counters (name TEXT PRIMARY KEY, value INTEGER NOT NULL);
 `;
@@ -127,18 +139,35 @@ export class SqliteRepository implements Repository {
   orders;
   staff;
   shifts;
+  customers;
+  stockMovements;
   private run = createMutex();
 
   constructor(path: string) {
     if (path !== ':memory:') mkdirSync(dirname(path), { recursive: true });
     this.db = new DatabaseSync(path);
     this.db.exec(SCHEMA);
+    this.migrate();
     this.categories = new SqliteCollection<Category>(this.db, 'categories');
     this.items = new SqliteCollection<MenuItem>(this.db, 'items');
     this.modifierGroups = new SqliteCollection<ModifierGroup>(this.db, 'modifier_groups');
     this.orders = new SqliteOrderCollection(this.db, 'orders');
     this.staff = new SqliteCollection<Staff>(this.db, 'staff');
+    this.customers = new SqliteCollection<Customer>(this.db, 'customers');
+    this.stockMovements = new SqliteCollection<StockMovement>(this.db, 'stock_movements');
     this.shifts = new SqliteCollection<Shift>(this.db, 'shifts');
+  }
+
+  /** In-place upgrades for databases created by earlier versions. */
+  private migrate() {
+    const columns = this.db.prepare('PRAGMA table_info(orders)').all() as { name: string }[];
+    if (!columns.some((c) => c.name === 'refund_dates')) {
+      this.db.exec("ALTER TABLE orders ADD COLUMN refund_dates TEXT NOT NULL DEFAULT ''");
+      // v0.2 stored one refund per order under "refund".
+      this.db
+        .exec(`UPDATE orders SET refund_dates = '|' || substr(json_extract(json, '$.refund.at'), 1, 10) || '|'
+                    WHERE json_extract(json, '$.refund.at') IS NOT NULL`);
+    }
   }
 
   async getSettings() {

@@ -1,5 +1,6 @@
 import type {
   Category,
+  Customer,
   Fulfillment,
   MenuItem,
   ModifierGroup,
@@ -8,6 +9,7 @@ import type {
   Settings,
   Shift,
   Staff,
+  StockMovement,
 } from './types';
 
 export interface Collection<T extends { id: string }> {
@@ -20,6 +22,8 @@ export interface Collection<T extends { id: string }> {
 export interface OrderQuery {
   businessDate?: string;
   paidDate?: string;
+  /** Orders that had a refund on this business date. */
+  refundDate?: string;
   statuses?: OrderStatus[];
   fulfillments?: Fulfillment[];
   limit?: number;
@@ -37,6 +41,8 @@ export interface Repository {
   orders: OrderCollection;
   staff: Collection<Staff>;
   shifts: Collection<Shift>;
+  customers: Collection<Customer>;
+  stockMovements: Collection<StockMovement>;
   getSettings(): Promise<Settings | undefined>;
   setSettings(settings: Settings): Promise<void>;
   /** Atomically increments and returns the next value for a named counter. */
@@ -50,6 +56,7 @@ export interface Repository {
 export function matchesOrderQuery(order: Order, q: OrderQuery): boolean {
   if (q.businessDate && order.businessDate !== q.businessDate) return false;
   if (q.paidDate && order.paidDate !== q.paidDate) return false;
+  if (q.refundDate && !(order.refundDates ?? []).includes(q.refundDate)) return false;
   if (q.statuses && !q.statuses.includes(order.status)) return false;
   if (q.fulfillments && !q.fulfillments.includes(order.fulfillment)) return false;
   return true;

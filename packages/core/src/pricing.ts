@@ -93,6 +93,7 @@ export function buildOrderLine(input: LineInput, catalog: Catalog): OrderLine {
     quantity: input.quantity,
     note: (input.note ?? '').trim(),
     lineTotal: Math.max(0, unit) * input.quantity,
+    loyaltyStamp: item.loyaltyStamp ?? false,
   };
 }
 
@@ -115,9 +116,14 @@ export function computeTotals(
   lines: Pick<OrderLine, 'lineTotal' | 'taxable'>[],
   discount: Discount | null,
   settings: Pick<Settings, 'taxRate' | 'taxMode'>,
+  /** Extra amount off (e.g. a loyalty reward) applied on top of the discount. */
+  rewardDiscount = 0,
 ): OrderTotals {
   const subtotal = lines.reduce((s, l) => s + l.lineTotal, 0);
-  const discountAmount = resolveDiscountAmount(subtotal, discount);
+  const discountAmount = Math.min(
+    subtotal,
+    resolveDiscountAmount(subtotal, discount) + Math.max(0, rewardDiscount),
+  );
   const taxableSubtotal = lines.filter((l) => l.taxable).reduce((s, l) => s + l.lineTotal, 0);
   const taxableDiscount =
     subtotal > 0 ? roundCents((discountAmount * taxableSubtotal) / subtotal) : 0;

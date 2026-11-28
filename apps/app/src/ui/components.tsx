@@ -14,7 +14,7 @@ import {
   type TextStyle,
   type ViewStyle,
 } from 'react-native';
-import { colors, font, radius, space, TOUCH } from './theme';
+import { colors, font, radius, space, TOUCH, onThemeChange } from './theme';
 
 export type IconName = keyof typeof Ionicons.glyphMap;
 
@@ -432,80 +432,86 @@ export function FieldLabel({ children }: { children: string }) {
   );
 }
 
-const styles = StyleSheet.create({
-  button: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: space.sm,
-    paddingHorizontal: space.lg,
-    borderRadius: radius.md,
-    borderWidth: 1,
-  },
-  iconButton: { width: TOUCH, height: TOUCH, alignItems: 'center', justifyContent: 'center' },
-  card: {
-    backgroundColor: colors.surface,
-    borderRadius: radius.lg,
-    borderWidth: 1,
-    borderColor: colors.border,
-    padding: space.lg,
-  },
-  badge: { paddingHorizontal: space.sm, paddingVertical: 3, borderRadius: radius.pill },
-  chip: {
-    minHeight: 40,
-    paddingHorizontal: space.lg,
-    justifyContent: 'center',
-    borderRadius: radius.pill,
-    borderWidth: 1,
-    borderColor: colors.border,
-    backgroundColor: colors.surface,
-  },
-  segmented: {
-    flexDirection: 'row',
-    backgroundColor: colors.surfaceAlt,
-    borderRadius: radius.md,
-    padding: 3,
-  },
-  segment: {
-    flex: 1,
-    minHeight: 38,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderRadius: radius.sm,
-  },
-  segmentSelected: { backgroundColor: colors.surface },
-  stepper: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: radius.md,
-    backgroundColor: colors.surface,
-  },
-  stepBtn: { width: TOUCH, height: TOUCH, alignItems: 'center', justifyContent: 'center' },
-  stepValue: {
-    minWidth: 32,
-    textAlign: 'center',
-    fontWeight: '800',
-    fontSize: font.lg,
-    color: colors.text,
-  },
-  empty: { alignItems: 'center', justifyContent: 'center', gap: space.sm, padding: space.xxl },
-  row: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    paddingVertical: 3,
-    gap: space.md,
-  },
-  input: {
-    minHeight: TOUCH + 4,
-    borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: radius.md,
-    backgroundColor: colors.surface,
-    paddingHorizontal: space.md,
-    fontSize: font.md,
-    color: colors.text,
-  },
+const makeStyles = () =>
+  StyleSheet.create({
+    button: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: space.sm,
+      paddingHorizontal: space.lg,
+      borderRadius: radius.md,
+      borderWidth: 1,
+    },
+    iconButton: { width: TOUCH, height: TOUCH, alignItems: 'center', justifyContent: 'center' },
+    card: {
+      backgroundColor: colors.surface,
+      borderRadius: radius.lg,
+      borderWidth: 1,
+      borderColor: colors.border,
+      padding: space.lg,
+    },
+    badge: { paddingHorizontal: space.sm, paddingVertical: 3, borderRadius: radius.pill },
+    chip: {
+      minHeight: 40,
+      paddingHorizontal: space.lg,
+      justifyContent: 'center',
+      borderRadius: radius.pill,
+      borderWidth: 1,
+      borderColor: colors.border,
+      backgroundColor: colors.surface,
+    },
+    segmented: {
+      flexDirection: 'row',
+      backgroundColor: colors.surfaceAlt,
+      borderRadius: radius.md,
+      padding: 3,
+    },
+    segment: {
+      flex: 1,
+      minHeight: 38,
+      alignItems: 'center',
+      justifyContent: 'center',
+      borderRadius: radius.sm,
+    },
+    segmentSelected: { backgroundColor: colors.surface },
+    stepper: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      borderWidth: 1,
+      borderColor: colors.border,
+      borderRadius: radius.md,
+      backgroundColor: colors.surface,
+    },
+    stepBtn: { width: TOUCH, height: TOUCH, alignItems: 'center', justifyContent: 'center' },
+    stepValue: {
+      minWidth: 32,
+      textAlign: 'center',
+      fontWeight: '800',
+      fontSize: font.lg,
+      color: colors.text,
+    },
+    empty: { alignItems: 'center', justifyContent: 'center', gap: space.sm, padding: space.xxl },
+    row: {
+      flexDirection: 'row',
+      justifyContent: 'space-between',
+      alignItems: 'center',
+      paddingVertical: 3,
+      gap: space.md,
+    },
+    input: {
+      minHeight: TOUCH + 4,
+      borderWidth: 1,
+      borderColor: colors.border,
+      borderRadius: radius.md,
+      backgroundColor: colors.surface,
+      paddingHorizontal: space.md,
+      fontSize: font.md,
+      color: colors.text,
+    },
+  });
+
+let styles = makeStyles();
+onThemeChange(() => {
+  styles = makeStyles();
 });

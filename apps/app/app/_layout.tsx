@@ -1,13 +1,14 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { ActivityIndicator, View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { isPosError } from '@mockpos/core';
 import { PosProvider, usePos } from '../src/services/pos';
 import { FeedbackProvider } from '../src/ui/feedback';
-import { colors } from '../src/ui/theme';
+import { colors, onThemeChange } from '../src/ui/theme';
+import { loadTheme } from '../src/ui/themeStorage';
 
 function Gate() {
   const { ready, session } = usePos();
@@ -44,10 +45,15 @@ function Gate() {
         <Stack.Screen name="shift" options={{ title: 'Cash drawer & shift' }} />
         <Stack.Screen name="staff" options={{ title: 'Staff' }} />
         <Stack.Screen name="settings" options={{ title: 'Business settings' }} />
+        <Stack.Screen name="customers" options={{ title: 'Customers' }} />
+        <Stack.Screen name="inventory" options={{ title: 'Inventory' }} />
+        <Stack.Screen name="zreport" options={{ title: 'End-of-day report' }} />
+        <Stack.Screen name="training" options={{ title: 'Training' }} />
       </Stack.Protected>
       <Stack.Protected guard={!session}>
         <Stack.Screen name="login" options={{ headerShown: false }} />
       </Stack.Protected>
+      <Stack.Screen name="display" options={{ headerShown: false }} />
       <Stack.Screen
         name="connection"
         options={{ title: 'Server connection', presentation: 'modal' }}
@@ -74,15 +80,24 @@ export default function RootLayout() {
         },
       }),
   );
+  // Colours are plain values read at render time, so a theme change remounts the UI below. The
+  // PosProvider sits above the key, which keeps the session and data in place.
+  const [themeKey, setThemeKey] = useState(0);
+  const [themeReady, setThemeReady] = useState(false);
+  useEffect(() => {
+    void loadTheme().then(() => setThemeReady(true));
+    return onThemeChange(() => setThemeKey((k) => k + 1));
+  }, []);
+  if (!themeReady) return null;
   return (
     <QueryClientProvider client={client}>
       <SafeAreaProvider>
         <StatusBar style="light" />
-        <FeedbackProvider>
-          <PosProvider>
+        <PosProvider>
+          <FeedbackProvider key={themeKey}>
             <Gate />
-          </PosProvider>
-        </FeedbackProvider>
+          </FeedbackProvider>
+        </PosProvider>
       </SafeAreaProvider>
     </QueryClientProvider>
   );

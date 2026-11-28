@@ -12,7 +12,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { isPosError } from '@mockpos/core';
 import { Button, TextField, AppText } from './components';
 import { Sheet } from './Sheet';
-import { colors, font, radius, space } from './theme';
+import { colors, font, radius, space, onThemeChange } from './theme';
 
 interface DialogOptions {
   title: string;
@@ -177,23 +177,29 @@ export function useFeedback(): Feedback {
   return ctx;
 }
 
-const styles = StyleSheet.create({
-  toastHost: {
-    position: 'absolute',
-    left: space.lg,
-    right: space.lg,
-    bottom: space.xl,
-    alignItems: 'center',
-    gap: space.sm,
-  },
-  toast: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.sm,
-    paddingVertical: space.md,
-    paddingHorizontal: space.lg,
-    borderRadius: radius.md,
-    maxWidth: 520,
-  },
-  toastText: { color: colors.white, fontSize: font.sm, fontWeight: '600', flexShrink: 1 },
+const makeStyles = () =>
+  StyleSheet.create({
+    toastHost: {
+      position: 'absolute',
+      left: space.lg,
+      right: space.lg,
+      bottom: space.xl,
+      alignItems: 'center',
+      gap: space.sm,
+    },
+    toast: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: space.sm,
+      paddingVertical: space.md,
+      paddingHorizontal: space.lg,
+      borderRadius: radius.md,
+      maxWidth: 520,
+    },
+    toastText: { color: colors.white, fontSize: font.sm, fontWeight: '600', flexShrink: 1 },
+  });
+
+let styles = makeStyles();
+onThemeChange(() => {
+  styles = makeStyles();
 });

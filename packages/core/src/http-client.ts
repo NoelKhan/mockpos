@@ -1,28 +1,37 @@
-import type { ChangeHandlers, OrderFilter, PosApi } from './api';
+import type { ChangeHandlers, OrderFilter, PosApi, PrintJob, PrinterJob, PrintResult } from './api';
 import { PosError, type PosErrorCode } from './errors';
 import { newId } from './ids';
 import type {
   CategoryInput,
+  CustomerInput,
   ItemInput,
   ModifierGroupInput,
   OrderInput,
   PaymentInput,
+  RefundInput,
   SettingsPatch,
   StaffInput,
+  StockAdjustInput,
 } from './schemas';
+import type { InventoryView } from './stock';
 import type {
   Catalog,
   Category,
+  ComplianceReport,
+  Customer,
   DailyReport,
   Fulfillment,
   Invoice,
   MenuItem,
   ModifierGroup,
   Order,
+  PickupBoard,
   PublicStaff,
   Session,
   Settings,
   Shift,
+  StockMovement,
+  ZReport,
 } from './types';
 
 type FetchLike = (url: string, init?: RequestInit) => Promise<Response>;
@@ -269,11 +278,40 @@ export class HttpPosApi implements PosApi {
   voidOrder(id: string, reason: string) {
     return this.request<Order>('POST', `/orders/${id}/void`, { reason });
   }
-  refundOrder(id: string, reason: string) {
-    return this.request<Order>('POST', `/orders/${id}/refund`, { reason });
+  refundOrder(id: string, input: string | RefundInput) {
+    const body = typeof input === 'string' ? { reason: input } : input;
+    return this.request<Order>('POST', `/orders/${id}/refund`, body);
   }
   getInvoice(id: string) {
     return this.request<Invoice>('GET', `/orders/${id}/invoice`);
+  }
+  getCreditNote(id: string, refundId: string) {
+    return this.request<Invoice>('GET', `/orders/${id}/refunds/${refundId}/credit-note`);
+  }
+  getCompliance(id: string, refundId?: string) {
+    const q = refundId ? `?refundId=${encodeURIComponent(refundId)}` : '';
+    return this.request<ComplianceReport>('GET', `/orders/${id}/compliance${q}`);
+  }
+
+  listCustomers(search = '') {
+    const q = search ? `?search=${encodeURIComponent(search)}` : '';
+    return this.request<Customer[]>('GET', `/customers${q}`);
+  }
+  upsertCustomer(input: CustomerInput) {
+    return input.id
+      ? this.request<Customer>('PUT', `/customers/${input.id}`, input)
+      : this.request<Customer>('POST', '/customers', input);
+  }
+
+  getInventory() {
+    return this.request<InventoryView>('GET', '/inventory');
+  }
+  adjustStock(input: StockAdjustInput) {
+    return this.request<StockMovement>('POST', '/inventory/adjustments', input);
+  }
+
+  getPickupBoard() {
+    return this.request<PickupBoard>('GET', '/pickup-board');
   }
 
   getCurrentShift() {
@@ -291,5 +329,15 @@ export class HttpPosApi implements PosApi {
 
   getDailyReport(date?: string) {
     return this.request<DailyReport>('GET', `/reports/daily${date ? `?date=${date}` : ''}`);
+  }
+  getZReport(date?: string) {
+    return this.request<ZReport>('GET', `/reports/z${date ? `?date=${date}` : ''}`);
+  }
+
+  printDocument(job: PrintJob) {
+    return this.request<PrintResult>('POST', '/print', job);
+  }
+  listPrinterJobs() {
+    return this.request<PrinterJob[]>('GET', '/printer/jobs');
   }
 }

@@ -18,7 +18,7 @@ export function defaultSettings(timezone = 'Australia/Sydney'): Settings {
     businessName: 'Daily Grind Cafe',
     address: '12 Bean Street, Brewtown',
     phone: '(02) 5550 0123',
-    taxId: 'ABN 12 345 678 901',
+    taxId: 'ABN 51 824 753 556',
     currency: 'AUD',
     locale: 'en-AU',
     timezone,
@@ -29,6 +29,21 @@ export function defaultSettings(timezone = 'Australia/Sydney'): Settings {
     invoicePrefix: 'INV',
     receiptFooter: 'Thanks for visiting! Training receipt - not a real tax invoice.',
     requireOpenShift: true,
+    region: 'AU',
+    tables: [
+      { label: '1', seats: 2 },
+      { label: '2', seats: 2 },
+      { label: '3', seats: 2 },
+      { label: '4', seats: 4 },
+      { label: '5', seats: 4 },
+      { label: '6', seats: 4 },
+      { label: '7', seats: 6 },
+      { label: '8', seats: 6 },
+    ],
+    loyaltyEnabled: true,
+    loyaltyStampsForReward: 10,
+    printerHost: '',
+    printerPort: 9100,
   };
 }
 
@@ -54,6 +69,8 @@ function group(
       priceDelta,
       isDefault: isDefault ?? false,
       available: true,
+      stock: null,
+      parLevel: 0,
     })),
   };
 }
@@ -187,6 +204,11 @@ export function createSeedData(timezone?: string): SeedData {
     taxable: true,
     station,
     sortOrder: ++order,
+    stock: null,
+    parLevel: 0,
+    loyaltyStamp:
+      ['cat_coffee', 'cat_cold', 'cat_tea'].includes(categoryId) &&
+      !['item_oj', 'item_water', 'item_babyccino', 'item_smoothie'].includes(id),
   });
 
   const items: MenuItem[] = [
@@ -410,6 +432,32 @@ export function createSeedData(timezone?: string): SeedData {
       'Yoghurt, berries, honey',
     ),
   ];
+
+  // Perishables are stock-tracked so students can practise counts, waste and sold-out behaviour.
+  const trackedItems: Record<string, [stock: number, par: number]> = {
+    item_croissant: [20, 24],
+    item_almond_croissant: [12, 12],
+    item_muffin: [16, 16],
+    item_banana_bread: [10, 12],
+    item_scroll: [12, 12],
+    item_brownie: [12, 12],
+    item_anzac: [30, 30],
+  };
+  for (const item of items) {
+    const t = trackedItems[item.id];
+    if (t) [item.stock, item.parLevel] = t;
+  }
+  const trackedMods: Record<string, [stock: number, par: number]> = {
+    mod_milk_oat: [40, 40],
+    mod_milk_almond: [30, 30],
+    mod_milk_soy: [40, 40],
+  };
+  for (const g of modifierGroups) {
+    for (const m of g.modifiers) {
+      const t = trackedMods[m.id];
+      if (t) [m.stock, m.parLevel] = t;
+    }
+  }
 
   return { settings: defaultSettings(timezone), categories, modifierGroups, items };
 }

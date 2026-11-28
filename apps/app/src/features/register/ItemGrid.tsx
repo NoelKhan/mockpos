@@ -3,7 +3,7 @@ import { FlatList, Pressable, ScrollView, StyleSheet, Text, View } from 'react-n
 import type { Catalog, MenuItem } from '@mockpos/core';
 import { useFormat } from '../../hooks/queries';
 import { AppText, Chip, EmptyState, TextField } from '../../ui/components';
-import { colors, font, radius, space } from '../../ui/theme';
+import { colors, font, radius, space, onThemeChange } from '../../ui/theme';
 
 interface Props {
   catalog: Catalog;
@@ -106,18 +106,24 @@ export function ItemGrid({ catalog, columns, onPick, bottomInset = 0 }: Props) {
   );
 }
 
-const styles = StyleSheet.create({
-  tile: {
-    flex: 1,
-    minHeight: 112,
-    backgroundColor: colors.surface,
-    borderRadius: radius.lg,
-    borderWidth: 1,
-    borderColor: colors.border,
-    borderTopWidth: 5,
-    padding: space.md,
-    justifyContent: 'space-between',
-  },
-  icon: { fontSize: 26 },
-  name: { fontSize: font.md, fontWeight: '700', color: colors.text },
+const makeStyles = () =>
+  StyleSheet.create({
+    tile: {
+      flex: 1,
+      minHeight: 112,
+      backgroundColor: colors.surface,
+      borderRadius: radius.lg,
+      borderWidth: 1,
+      borderColor: colors.border,
+      borderTopWidth: 5,
+      padding: space.md,
+      justifyContent: 'space-between',
+    },
+    icon: { fontSize: 26 },
+    name: { fontSize: font.md, fontWeight: '700', color: colors.text },
+  });
+
+let styles = makeStyles();
+onThemeChange(() => {
+  styles = makeStyles();
 });

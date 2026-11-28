@@ -11,7 +11,7 @@ import {
 } from 'react-native';
 import { useLayout } from '../hooks/useLayout';
 import { AppText } from './components';
-import { colors, radius, space } from './theme';
+import { colors, radius, space, onThemeChange } from './theme';
 
 interface SheetProps {
   visible: boolean;
@@ -79,25 +79,31 @@ export function Sheet({ visible, onClose, title, children, footer, large }: Shee
   );
 }
 
-const styles = StyleSheet.create({
-  overlay: { flex: 1, backgroundColor: colors.overlay },
-  center: { alignItems: 'center', justifyContent: 'center' },
-  bottom: { justifyContent: 'flex-end' },
-  sheet: { backgroundColor: colors.bg, overflow: 'hidden' },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: space.lg,
-    paddingVertical: space.md,
-    backgroundColor: colors.surface,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: colors.border,
-  },
-  footer: {
-    padding: space.lg,
-    gap: space.sm,
-    backgroundColor: colors.surface,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: colors.border,
-  },
+const makeStyles = () =>
+  StyleSheet.create({
+    overlay: { flex: 1, backgroundColor: colors.overlay },
+    center: { alignItems: 'center', justifyContent: 'center' },
+    bottom: { justifyContent: 'flex-end' },
+    sheet: { backgroundColor: colors.bg, overflow: 'hidden' },
+    header: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      paddingHorizontal: space.lg,
+      paddingVertical: space.md,
+      backgroundColor: colors.surface,
+      borderBottomWidth: StyleSheet.hairlineWidth,
+      borderBottomColor: colors.border,
+    },
+    footer: {
+      padding: space.lg,
+      gap: space.sm,
+      backgroundColor: colors.surface,
+      borderTopWidth: StyleSheet.hairlineWidth,
+      borderTopColor: colors.border,
+    },
+  });
+
+let styles = makeStyles();
+onThemeChange(() => {
+  styles = makeStyles();
 });

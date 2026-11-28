@@ -1,6 +1,6 @@
 {
   "name": "@mockpos/server",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
   "description": "MockPOS API server (Fastify + SQLite).",
   "type": "module",

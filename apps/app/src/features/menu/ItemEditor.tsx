@@ -15,6 +15,8 @@ interface Props {
   onClose: () => void;
 }
 
+const toCount = (v: string) => Math.min(100_000, Number.parseInt(v, 10) || 0);
+
 export function ItemEditor({ item, catalog, onClose }: Props) {
   const { confirm } = useFeedback();
   const [name, setName] = useState('');
@@ -26,6 +28,10 @@ export function ItemEditor({ item, catalog, onClose }: Props) {
   const [taxable, setTaxable] = useState(true);
   const [available, setAvailable] = useState(true);
   const [groups, setGroups] = useState<string[]>([]);
+  const [track, setTrack] = useState(false);
+  const [stock, setStock] = useState('0');
+  const [par, setPar] = useState('0');
+  const [stamp, setStamp] = useState(false);
 
   useEffect(() => {
     if (item === undefined) return;
@@ -38,6 +44,10 @@ export function ItemEditor({ item, catalog, onClose }: Props) {
     setTaxable(item?.taxable ?? true);
     setAvailable(item?.available ?? true);
     setGroups(item?.modifierGroupIds ?? []);
+    setTrack(item?.stock != null);
+    setStock(String(item?.stock ?? 0));
+    setPar(String(item?.parLevel ?? 0));
+    setStamp(item?.loyaltyStamp ?? false);
   }, [item, catalog.categories]);
 
   const save = usePosMutation(
@@ -94,6 +104,10 @@ export function ItemEditor({ item, catalog, onClose }: Props) {
                 taxable,
                 available,
                 modifierGroupIds: groups,
+                // Explicit values: the engine keeps stored stock only when these keys are omitted.
+                stock: track ? toCount(stock) : null,
+                parLevel: track ? toCount(par) : 0,
+                loyaltyStamp: stamp,
               })
             }
           />
@@ -169,6 +183,41 @@ export function ItemEditor({ item, catalog, onClose }: Props) {
         <AppText variant="caption">* required choice when ordering</AppText>
       </View>
       <ToggleRow label="Taxable" value={taxable} onChange={setTaxable} />
+      <ToggleRow
+        label="Earns a loyalty stamp"
+        hint="Counts towards a customer's free drink."
+        value={stamp}
+        onChange={setStamp}
+      />
+      <ToggleRow
+        label="Track stock"
+        hint="Sales reduce the count and the item sells out at zero."
+        value={track}
+        onChange={setTrack}
+      />
+      {track ? (
+        <View style={{ flexDirection: 'row', gap: space.md }}>
+          <View style={{ flex: 1 }}>
+            <TextField
+              label="On hand"
+              value={stock}
+              onChangeText={(v) => setStock(v.replace(/\D/g, ''))}
+              keyboardType="number-pad"
+              maxLength={6}
+            />
+          </View>
+          <View style={{ flex: 1 }}>
+            <TextField
+              label="Par level"
+              value={par}
+              onChangeText={(v) => setPar(v.replace(/\D/g, ''))}
+              keyboardType="number-pad"
+              maxLength={6}
+              hint="Reorder up to this."
+            />
+          </View>
+        </View>
+      ) : null}
       <ToggleRow
         label="Available"
         hint="Turn off to mark as sold out (86'd)."

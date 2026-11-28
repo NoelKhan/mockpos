@@ -1,39 +1,52 @@
 import { formatDateTime } from './time';
 import { formatMoney } from './money';
-import type { Invoice, Order, Settings } from './types';
+import { documentTitle } from './regions';
+import type { Invoice, Order, Refund, Settings } from './types';
 
 const METHOD_LABEL = { cash: 'Cash', card: 'Card', other: 'Other' } as const;
 
+function invoiceStatus(order: Order): Invoice['status'] {
+  if (order.status === 'void') return 'VOID';
+  if (order.status === 'refunded') return 'REFUNDED';
+  if (order.status === 'paid') return order.refundedTotal > 0 ? 'PART REFUNDED' : 'PAID';
+  return 'UNPAID';
+}
+
+function businessBlock(settings: Settings): Invoice['business'] {
+  return {
+    name: settings.businessName,
+    address: settings.address,
+    phone: settings.phone,
+    taxId: settings.taxId,
+  };
+}
+
 export function buildInvoice(order: Order, settings: Settings): Invoice {
-  const status: Invoice['status'] =
-    order.status === 'void'
-      ? 'VOID'
-      : order.status === 'refunded'
-        ? 'REFUNDED'
-        : order.status === 'paid'
-          ? 'PAID'
-          : 'UNPAID';
   const d = order.discount;
-  const discountLabel = !d
-    ? ''
-    : `Discount${d.type === 'percent' ? ` (${d.value}%)` : ''}${d.reason ? ` - ${d.reason}` : ''}`;
+  const rewardNote =
+    order.loyalty.redeemed && order.loyalty.rewardValue > 0 ? 'Loyalty reward' : '';
+  const discountLabel =
+    !d && !rewardNote
+      ? ''
+      : `Discount${d && d.type === 'percent' ? ` (${d.value}%)` : ''}${
+          d?.reason ? ` - ${d.reason}` : rewardNote ? ` - ${rewardNote}` : ''
+        }`;
 
   return {
+    kind: 'invoice',
     number: order.invoiceNumber ?? `${settings.invoicePrefix}-DRAFT-${order.number}`,
-    title: order.totals.tax > 0 ? 'TAX INVOICE' : 'INVOICE',
-    status,
+    relatesTo: null,
+    title: documentTitle(settings.region, 'invoice', order.totals.tax > 0),
+    status: invoiceStatus(order),
+    region: settings.region,
+    buyer: order.buyer,
     issuedAt: order.paidAt ?? order.createdAt,
     orderNumber: order.number,
     orderType: order.type,
     customerName: order.customerName,
     tableLabel: order.tableLabel,
     staffName: order.staffName,
-    business: {
-      name: settings.businessName,
-      address: settings.address,
-      phone: settings.phone,
-      taxId: settings.taxId,
-    },
+    business: businessBlock(settings),
     lines: order.lines.map((l) => ({
       description: l.name,
       modifiers: l.modifiers.map((m) => m.name),
@@ -54,8 +67,81 @@ export function buildInvoice(order: Order, settings: Settings): Invoice {
       tendered: p.tendered,
       change: p.change,
       reference: p.reference,
+      card: p.card,
     })),
     balanceDue: order.balanceDue,
+    footer: settings.receiptFooter,
+    currency: settings.currency,
+    locale: settings.locale,
+    timezone: settings.timezone,
+  };
+}
+
+/** The adjustment / credit note issued for one refund. */
+export function buildCreditNote(order: Order, refund: Refund, settings: Settings): Invoice {
+  const exclusive = order.totals.taxMode === 'exclusive';
+  const shown = (amount: number, tax: number) => (exclusive ? amount - tax : amount);
+  const lines =
+    refund.lines.length > 0
+      ? refund.lines.map((l) => ({
+          description: l.name,
+          modifiers: [],
+          note: '',
+          quantity: l.quantity,
+          unitPrice: shown(l.amount, l.tax) / l.quantity,
+          total: shown(l.amount, l.tax),
+        }))
+      : [
+          {
+            description: 'Cancelled order',
+            modifiers: [],
+            note: '',
+            quantity: 1,
+            unitPrice: shown(refund.amount, refund.tax),
+            total: shown(refund.amount, refund.tax),
+          },
+        ];
+  const subtotal = lines.reduce((t, l) => t + l.total, 0);
+
+  return {
+    kind: 'credit_note',
+    number: refund.creditNoteNumber ?? `CN-DRAFT-${order.number}`,
+    relatesTo: order.invoiceNumber,
+    title: documentTitle(settings.region, 'credit_note', refund.tax > 0),
+    status: 'REFUNDED',
+    region: settings.region,
+    buyer: order.buyer,
+    issuedAt: refund.at,
+    orderNumber: order.number,
+    orderType: order.type,
+    customerName: order.customerName,
+    tableLabel: order.tableLabel,
+    staffName: order.staffName,
+    business: businessBlock(settings),
+    lines,
+    totals: {
+      subtotal,
+      discount: 0,
+      tax: refund.tax,
+      total: refund.amount,
+      taxMode: order.totals.taxMode,
+      taxRate: order.totals.taxRate,
+    },
+    discountLabel: '',
+    taxName: settings.taxName,
+    tipTotal: refund.tip,
+    grandTotal: refund.amount + refund.tip,
+    payments: [
+      {
+        label: `Refunded to ${METHOD_LABEL[refund.method].toLowerCase()}`,
+        amount: refund.amount,
+        tip: refund.tip,
+        tendered: 0,
+        change: 0,
+        reference: refund.reason,
+      },
+    ],
+    balanceDue: 0,
     footer: settings.receiptFooter,
     currency: settings.currency,
     locale: settings.locale,
@@ -116,12 +202,19 @@ export function renderInvoiceText(inv: Invoice, width = 42): string {
   if (inv.business.phone) out.push(center(`Tel ${inv.business.phone}`));
   if (inv.business.taxId) out.push(center(inv.business.taxId));
   out.push('', center(inv.title), '');
-  out.push(row('Invoice', inv.number));
+  out.push(row(inv.kind === 'credit_note' ? 'Credit note' : 'Invoice', inv.number));
+  if (inv.relatesTo) out.push(row('Original invoice', inv.relatesTo));
   out.push(row('Order', `${formatOrderNumber(inv.orderNumber)} ${orderTypeLabel(inv.orderType)}`));
   if (inv.tableLabel) out.push(row('Table', inv.tableLabel));
   if (inv.customerName) out.push(row('Customer', inv.customerName));
   out.push(row('Date', formatDateTime(inv.issuedAt, inv.locale, inv.timezone)));
   out.push(row('Served by', inv.staffName));
+  if (inv.buyer.name || inv.buyer.taxId || inv.buyer.address) {
+    out.push(rule(), 'Bill to:');
+    if (inv.buyer.name) out.push(`  ${inv.buyer.name}`);
+    if (inv.buyer.taxId) out.push(`  ${inv.buyer.taxId}`);
+    if (inv.buyer.address) out.push(...wrap(inv.buyer.address, width - 2).map((x) => `  ${x}`));
+  }
   out.push(rule());
 
   for (const l of inv.lines) {
@@ -148,6 +241,14 @@ export function renderInvoiceText(inv: Invoice, width = 42): string {
     out.push(rule());
     for (const p of inv.payments) {
       out.push(row(p.label, money(p.amount + p.tip)));
+      if (p.card) {
+        out.push(
+          `  ${p.card.brand} ****${p.card.last4} ${p.card.entry.toUpperCase()}${
+            p.card.pinVerified ? ' PIN' : ''
+          }`,
+          `  Auth ${p.card.authCode}  RRN ${p.card.rrn}`,
+        );
+      }
       if (p.tendered > 0) out.push(row('  Tendered', money(p.tendered)));
       if (p.change > 0) out.push(row('  Change', money(p.change)));
     }
@@ -182,7 +283,16 @@ export function renderInvoiceHtml(inv: Invoice): string {
     )
     .join('');
   const payments = inv.payments
-    .map((p) => `<tr><td>${e(p.label)}</td><td class="r">${money(p.amount + p.tip)}</td></tr>`)
+    .map(
+      (p) =>
+        `<tr><td>${e(p.label)}${
+          p.card
+            ? `<div class="sub">${e(p.card.brand)} ****${e(p.card.last4)} ${e(p.card.entry.toUpperCase())}${
+                p.card.pinVerified ? ' PIN' : ''
+              } &middot; Auth ${e(p.card.authCode)} &middot; RRN ${e(p.card.rrn)}</div>`
+            : ''
+        }</td><td class="r">${money(p.amount + p.tip)}</td></tr>`,
+    )
     .join('');
   return `<!doctype html>
 <html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
@@ -199,13 +309,20 @@ export function renderInvoiceHtml(inv: Invoice): string {
 <div class="c">${e(inv.business.address)}<br>${e(inv.business.phone)}<br>${e(inv.business.taxId)}</div>
 <h2>${e(inv.title)}</h2>
 <table>
-<tr><td>Invoice</td><td class="r">${e(inv.number)}</td></tr>
+<tr><td>${inv.kind === 'credit_note' ? 'Credit note' : 'Invoice'}</td><td class="r">${e(inv.number)}</td></tr>
+${inv.relatesTo ? `<tr><td>Original invoice</td><td class="r">${e(inv.relatesTo)}</td></tr>` : ''}
 <tr><td>Order</td><td class="r">${e(formatOrderNumber(inv.orderNumber))} ${e(orderTypeLabel(inv.orderType))}</td></tr>
 ${inv.tableLabel ? `<tr><td>Table</td><td class="r">${e(inv.tableLabel)}</td></tr>` : ''}
 ${inv.customerName ? `<tr><td>Customer</td><td class="r">${e(inv.customerName)}</td></tr>` : ''}
 <tr><td>Date</td><td class="r">${e(formatDateTime(inv.issuedAt, inv.locale, inv.timezone))}</td></tr>
 <tr><td>Served by</td><td class="r">${e(inv.staffName)}</td></tr>
-</table><hr><table>${rows}</table><hr><table>
+</table>${
+    inv.buyer.name || inv.buyer.taxId || inv.buyer.address
+      ? `<hr><div><strong>Bill to</strong><br>${e(inv.buyer.name)}${
+          inv.buyer.taxId ? `<br>${e(inv.buyer.taxId)}` : ''
+        }${inv.buyer.address ? `<br>${e(inv.buyer.address)}` : ''}</div>`
+      : ''
+  }<hr><table>${rows}</table><hr><table>
 <tr><td>Subtotal</td><td class="r">${money(inv.totals.subtotal)}</td></tr>
 ${inv.totals.discount > 0 ? `<tr><td>${e(inv.discountLabel || 'Discount')}</td><td class="r">-${money(inv.totals.discount)}</td></tr>` : ''}
 ${inv.totals.taxMode === 'exclusive' && inv.totals.tax > 0 ? `<tr><td>${e(taxLabel(inv))}</td><td class="r">${money(inv.totals.tax)}</td></tr>` : ''}

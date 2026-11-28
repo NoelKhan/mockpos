@@ -4,6 +4,7 @@ import {
   computeTotals,
   newId,
   type Catalog,
+  type Customer,
   type DiscountInput,
   type Order,
   type OrderInput,
@@ -24,6 +25,8 @@ export interface CartLine {
 interface CartState {
   /** Set when the cart was loaded from an existing open order (editing it). */
   editingOrderId: string | null;
+  customer: Pick<Customer, 'id' | 'name' | 'stamps' | 'businessName' | 'taxId'> | null;
+  redeemReward: boolean;
   type: OrderType;
   customerName: string;
   tableLabel: string;
@@ -34,7 +37,12 @@ interface CartState {
   updateLine(key: string, patch: Partial<Omit<CartLine, 'key'>>): void;
   removeLine(key: string): void;
   setMeta(
-    patch: Partial<Pick<CartState, 'type' | 'customerName' | 'tableLabel' | 'note' | 'discount'>>,
+    patch: Partial<
+      Pick<
+        CartState,
+        'type' | 'customerName' | 'tableLabel' | 'note' | 'discount' | 'customer' | 'redeemReward'
+      >
+    >,
   ): void;
   loadFromOrder(order: Order): void;
   clear(): void;
@@ -45,6 +53,8 @@ const sameSelection = (a: string[], b: string[]) =>
 
 const EMPTY = {
   editingOrderId: null,
+  customer: null,
+  redeemReward: false,
   type: 'takeaway' as OrderType,
   customerName: '',
   tableLabel: '',
@@ -80,6 +90,16 @@ export const useCart = create<CartState>((set) => ({
   loadFromOrder: (o) =>
     set({
       editingOrderId: o.id,
+      customer: o.customerId
+        ? {
+            id: o.customerId,
+            name: o.customerName,
+            stamps: 0,
+            businessName: o.buyer.name,
+            taxId: o.buyer.taxId,
+          }
+        : null,
+      redeemReward: o.loyalty.redeemed,
       type: o.type,
       customerName: o.customerName,
       tableLabel: o.tableLabel,
@@ -99,13 +119,14 @@ export const useCart = create<CartState>((set) => ({
 export interface PricedCart {
   lines: { cart: CartLine; priced: OrderLine | null; problem: string | null }[];
   totals: OrderTotals;
+  reward: number;
   itemCount: number;
   valid: boolean;
 }
 
 /** Same pricing code the engine/server uses, so the on-screen total always matches the receipt. */
 export function priceCart(
-  cart: Pick<CartState, 'lines' | 'discount'>,
+  cart: Pick<CartState, 'lines' | 'discount'> & Partial<Pick<CartState, 'redeemReward'>>,
   catalog: Catalog,
   settings: Pick<Settings, 'taxRate' | 'taxMode'>,
 ): PricedCart {
@@ -128,9 +149,13 @@ export function priceCart(
     cart.discount && cart.discount.value > 0
       ? { ...cart.discount, reason: cart.discount.reason ?? '' }
       : null;
+  // A loyalty reward makes the cheapest eligible drink free (same rule the engine applies).
+  const eligible = ok.filter((l) => l.loyaltyStamp).map((l) => l.lineTotal / l.quantity);
+  const reward = cart.redeemReward && eligible.length > 0 ? Math.min(...eligible) : 0;
   return {
     lines,
-    totals: computeTotals(ok, discount, settings),
+    reward,
+    totals: computeTotals(ok, discount, settings, reward),
     itemCount: cart.lines.reduce((n, l) => n + l.quantity, 0),
     valid: lines.length > 0 && lines.every((l) => !l.problem),
   };
@@ -139,6 +164,8 @@ export function priceCart(
 export function cartToOrderInput(cart: CartState): OrderInput {
   return {
     id: cart.editingOrderId ?? undefined,
+    customerId: cart.customer?.id ?? null,
+    redeemReward: cart.redeemReward && !!cart.customer,
     type: cart.type,
     customerName: cart.customerName,
     tableLabel: cart.tableLabel,

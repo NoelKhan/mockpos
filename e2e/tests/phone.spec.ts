@@ -14,6 +14,7 @@ test('the phone layout rings up a sale through the bottom bar and cart screen', 
   await expect(page.getByRole('heading', { name: 'Current order' })).toBeVisible();
   await page.getByText('Charge $3.80').click();
   await expect(page.getByText('Charging now')).toBeVisible();
+  await page.getByRole('tab', { name: 'Cash' }).click();
   await page.getByText('Complete $3.80').click();
   await expect(page.getByText('Payment complete')).toBeVisible();
   await page.getByRole('button', { name: 'New sale' }).click();
