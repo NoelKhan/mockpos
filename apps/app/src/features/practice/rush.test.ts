@@ -47,6 +47,15 @@ describe('buildRush', () => {
     expect(ids).not.toContain('item_latte');
   });
 
+  it('only seats dine-in orders at tables the venue has', () => {
+    const seated = buildRush(catalog, 60, seeded(3), ['1', '2']).filter(
+      (o) => o.type === 'dine_in',
+    );
+    expect(seated.length).toBeGreaterThan(0);
+    expect(seated.every((o) => ['1', '2'].includes(o.tableLabel!))).toBe(true);
+    expect(buildRush(catalog, 30, seeded(3)).every((o) => o.type === 'takeaway')).toBe(true);
+  });
+
   it('returns nothing for an empty menu', () => {
     expect(buildRush({ ...catalog, items: [] }, 5)).toEqual([]);
   });

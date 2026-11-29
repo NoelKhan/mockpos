@@ -44,8 +44,16 @@ function chooseModifiers(item: MenuItem, groups: ModifierGroup[], rand: Rand): s
   return ids;
 }
 
-/** Realistic-looking unpaid orders for practising the bar workflow. */
-export function buildRush(catalog: Catalog, count: number, rand: Rand = Math.random): OrderInput[] {
+/**
+ * Realistic-looking unpaid orders for practising the bar workflow. Dine-in orders
+ * are seated at one of the venue's tables; with no tables set up, all are takeaway.
+ */
+export function buildRush(
+  catalog: Catalog,
+  count: number,
+  rand: Rand = Math.random,
+  tables: string[] = [],
+): OrderInput[] {
   const items = catalog.items.filter((i) => i.available);
   const orders: OrderInput[] = [];
   let guard = 0;
@@ -64,10 +72,10 @@ export function buildRush(catalog: Catalog, count: number, rand: Rand = Math.ran
       });
     }
     if (lines.length === 0) continue;
-    const dineIn = rand() < 0.3;
+    const dineIn = rand() < 0.3 && tables.length > 0;
     orders.push({
       type: dineIn ? 'dine_in' : 'takeaway',
-      tableLabel: dineIn ? String(1 + Math.floor(rand() * 12)) : '',
+      tableLabel: dineIn ? pick(tables, rand) : '',
       customerName: pick(NAMES, rand),
       lines,
     });

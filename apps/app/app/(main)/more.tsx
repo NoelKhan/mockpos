@@ -47,7 +47,9 @@ export default function MoreScreen() {
 
   const rush = usePosMutation(
     async (api, count: number) => {
-      const orders = buildRush(await api.getCatalog(), count);
+      const [catalog, settings] = await Promise.all([api.getCatalog(), api.getSettings()]);
+      const tables = settings.tables.map((t) => t.label);
+      const orders = buildRush(catalog, count, Math.random, tables);
       const saved = [];
       for (const order of orders) saved.push(await api.saveOrder(order));
       return saved;
