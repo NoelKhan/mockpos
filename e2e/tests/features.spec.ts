@@ -137,16 +137,14 @@ test('the table floor shows a free table and an unpaid tab, and a free table sta
   await expect(page.getByText('Table 8')).toBeVisible();
 
   // Earlier tests (the practice rush) may have seated orders at random tables, so
-  // take whichever table the floor shows as free.
-  const freeTable = page
-    .locator('div')
-    .filter({ has: page.getByText(/^Table \d+$/) })
-    .filter({ has: page.getByText('Free', { exact: true }) })
-    .last();
-  const label = await freeTable.getByText(/^Table \d+$/).innerText();
-  await freeTable.getByText(label, { exact: true }).click();
+  // take whichever table the floor shows as free. Each card is a button named
+  // like "Table 1 2 seats Free".
+  const freeTable = page.getByRole('button', { name: /^Table \d+ \d+ seats Free$/ }).first();
+  const label = /Table \d+/.exec(await freeTable.innerText())?.[0];
+  expect(label).toBeDefined();
+  await freeTable.click();
   await addItem(page, 'Espresso');
-  await expect(page.getByText(new RegExp(label)).first()).toBeVisible();
+  await expect(page.getByText(new RegExp(`${label}\\b`)).first()).toBeVisible();
 });
 
 test('a happy hour set in settings discounts drinks at the register', async ({ page, request }) => {
