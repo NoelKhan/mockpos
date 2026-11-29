@@ -65,7 +65,7 @@ jobs:
       - run: npm ci
         working-directory: .
         if: env.EXPO_TOKEN != ''
-      - uses: expo/expo-github-action@v8
+      - uses: expo/expo-github-action@v9
         if: env.EXPO_TOKEN != ''
         with:
           eas-version: latest
