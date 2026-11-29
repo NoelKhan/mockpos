@@ -35,8 +35,7 @@ class SqliteCollection<T extends { id: string }> implements Collection<T> {
 
   async get(id: string) {
     const row = this.db.prepare(`SELECT json FROM ${this.table} WHERE id = ?`).get(id) as
-      | Row
-      | undefined;
+      Row | undefined;
     return row ? (JSON.parse(row.json) as T) : undefined;
   }
 
