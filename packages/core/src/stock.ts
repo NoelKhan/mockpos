@@ -3,6 +3,7 @@ import { newId } from './ids';
 import { normalizeGroup, normalizeItem } from './normalize';
 import type { Repository } from './repository';
 import type {
+  Ingredient,
   MenuItem,
   Modifier,
   Order,
@@ -54,6 +55,37 @@ function demand(lines: Pick<OrderLine, 'itemId' | 'quantity' | 'modifiers'>[]) {
   }
   return { items, mods };
 }
+
+/**
+ * Ingredient use for order lines: each item's recipe per unit sold, plus the recipe
+ * of every option chosen on the line. Ingredient stock is soft-tracked: it goes down
+ * (never below zero) and shows as low/out in the inventory, but never blocks a sale.
+ */
+async function ingredientDemand(
+  repo: Repository,
+  lines: Pick<OrderLine, 'itemId' | 'quantity' | 'modifiers'>[],
+): Promise<Map<string, number>> {
+  const use = new Map<string, number>();
+  const add = (recipe: { ingredientId: string; quantity: number }[], units: number) => {
+    for (const r of recipe)
+      use.set(r.ingredientId, (use.get(r.ingredientId) ?? 0) + r.quantity * units);
+  };
+  const groups = (await repo.modifierGroups.all()).map(normalizeGroup);
+  for (const l of lines) {
+    const raw = await repo.items.get(l.itemId);
+    if (raw) add(normalizeItem(raw).recipe, l.quantity);
+    for (const chosen of l.modifiers) {
+      for (const g of groups) {
+        const m = g.modifiers.find((x) => x.id === chosen.modifierId);
+        if (m) add(m.recipe, l.quantity);
+      }
+    }
+  }
+  return use;
+}
+
+/** Ingredient quantities can be fractional (0.2 L of milk); keep balances readable. */
+const roundQty = (n: number) => Math.round(n * 1000) / 1000;
 
 async function findModifier(repo: Repository, modifierId: string) {
   for (const raw of await repo.modifierGroups.all()) {
@@ -153,6 +185,7 @@ export async function deductForOrder(
     reason: `Order #${order.number}`,
   };
   await applyDemand(repo, demand(order.lines), -1, meta);
+  await applyIngredients(repo, await ingredientDemand(repo, order.lines), -1, meta);
   order.stockApplied = true;
 }
 
@@ -177,6 +210,34 @@ export async function restockRefund(
     reason: `Refund of order #${order.number}`,
   };
   await applyDemand(repo, demand(lines), 1, meta);
+  await applyIngredients(repo, await ingredientDemand(repo, lines), 1, meta);
+}
+
+async function applyIngredients(
+  repo: Repository,
+  use: Map<string, number>,
+  direction: 1 | -1,
+  meta: Movement,
+) {
+  for (const [ingredientId, qty] of use) {
+    const ingredient = await repo.ingredients.get(ingredientId);
+    if (!ingredient) continue;
+    const next = roundQty(Math.max(0, ingredient.stock + direction * qty));
+    await repo.ingredients.put({ ...ingredient, stock: next });
+    await logMovement(repo, {
+      targetType: 'ingredient',
+      targetId: ingredient.id,
+      name: ingredient.name,
+      type: meta.type,
+      delta: roundQty(next - ingredient.stock),
+      balance: next,
+      reason: meta.reason,
+      staffId: meta.actor.id,
+      staffName: meta.actor.name,
+      orderId: meta.orderId,
+      at: meta.at,
+    });
+  }
 }
 
 async function applyDemand(
@@ -245,12 +306,19 @@ export async function adjustStock(
     input.targetType === 'modifier' ? await findModifier(repo, input.targetId) : undefined;
   const itemRaw = input.targetType === 'item' ? await repo.items.get(input.targetId) : undefined;
   const item = itemRaw && normalizeItem(itemRaw);
-  if (!item && !modifierRef) throw new PosError('NOT_FOUND', 'Stock item not found');
+  const ingredient: Ingredient | undefined =
+    input.targetType === 'ingredient' ? await repo.ingredients.get(input.targetId) : undefined;
+  if (!item && !modifierRef && !ingredient) throw new PosError('NOT_FOUND', 'Stock item not found');
 
-  const name = item?.name ?? (modifierRef as NonNullable<typeof modifierRef>).modifier.name;
+  const name =
+    item?.name ??
+    ingredient?.name ??
+    (modifierRef as NonNullable<typeof modifierRef>).modifier.name;
   const current = item
     ? item.stock
-    : (modifierRef as NonNullable<typeof modifierRef>).modifier.stock;
+    : ingredient
+      ? ingredient.stock
+      : (modifierRef as NonNullable<typeof modifierRef>).modifier.stock;
   if (current === null && input.mode !== 'count') {
     throw new PosError('CONFLICT', `${name} is not stock-tracked yet. Do a stock count first.`);
   }
@@ -264,6 +332,7 @@ export async function adjustStock(
         : Math.max(0, base - input.quantity);
 
   if (item) await changeItem(repo, item, next);
+  else if (ingredient) await repo.ingredients.put({ ...ingredient, stock: next });
   else {
     const found = modifierRef as NonNullable<typeof modifierRef>;
     await changeModifier(repo, found.group.id, found.modifier.id, next);
@@ -286,11 +355,12 @@ export async function adjustStock(
 }
 
 export async function buildInventory(repo: Repository): Promise<InventoryView> {
-  const [items, groups, categories, movements] = await Promise.all([
+  const [items, groups, categories, movements, ingredients] = await Promise.all([
     repo.items.all(),
     repo.modifierGroups.all(),
     repo.categories.all(),
     repo.stockMovements.all(),
+    repo.ingredients.all(),
   ]);
   const rows: StockRow[] = [];
   for (const raw of items) {
@@ -322,6 +392,18 @@ export async function buildInventory(repo: Repository): Promise<InventoryView> {
         reorder: Math.max(0, m.parLevel - m.stock),
       });
     }
+  }
+  for (const g of ingredients) {
+    rows.push({
+      targetType: 'ingredient',
+      targetId: g.id,
+      name: `${g.name} (${g.unit})`,
+      group: 'Ingredients',
+      stock: g.stock,
+      parLevel: g.parLevel,
+      status: stockStatus(g.stock, g.parLevel),
+      reorder: roundQty(Math.max(0, g.parLevel - g.stock)),
+    });
   }
   const order = { out: 0, low: 1, ok: 2, untracked: 3 } as const;
   rows.sort((a, b) => order[a.status] - order[b.status] || a.name.localeCompare(b.name));

@@ -17,6 +17,7 @@ import {
   CloseShiftSchema,
   CustomerInputSchema,
   FulfillmentSchema,
+  IngredientInputSchema,
   ItemInputSchema,
   LoginSchema,
   ModifierGroupInputSchema,
@@ -31,6 +32,7 @@ import {
   StockAdjustSchema,
   type CategoryInput,
   type CustomerInput,
+  type IngredientInput,
   type ItemInput,
   type ModifierGroupInput,
   type OrderInput,
@@ -56,6 +58,7 @@ import {
   type Category,
   type Customer,
   type Fulfillment,
+  type Ingredient,
   type MenuItem,
   type ModifierGroup,
   type Order,
@@ -275,6 +278,7 @@ export class PosEngine implements PosApi {
       if (data.modifierGroupIds.some((g) => !groupIds.has(g))) {
         throw new PosError('VALIDATION_ERROR', 'Unknown modifier group', 'modifierGroupIds');
       }
+      await this.checkRecipe(data.recipe, 'recipe');
       const existing = data.id ? await this.repo.items.get(data.id) : undefined;
       if (data.id && !existing) throw new PosError('NOT_FOUND', 'Item not found');
       const prior = existing && normalizeItem(existing);
@@ -285,6 +289,7 @@ export class PosEngine implements PosApi {
         stock: 'stock' in given ? data.stock : (prior?.stock ?? null),
         parLevel: 'parLevel' in given ? data.parLevel : (prior?.parLevel ?? 0),
         loyaltyStamp: 'loyaltyStamp' in given ? data.loyaltyStamp : (prior?.loyaltyStamp ?? false),
+        recipe: 'recipe' in given ? data.recipe : (prior?.recipe ?? []),
         id: existing?.id ?? newId('item'),
         sortOrder:
           data.sortOrder ?? existing?.sortOrder ?? (await this.nextSort(this.repo.items.all())),
@@ -329,6 +334,7 @@ export class PosEngine implements PosApi {
       if (data.selection === 'single' && data.modifiers.filter((m) => m.isDefault).length > 1) {
         throw new PosError('VALIDATION_ERROR', 'Only one default option allowed', 'modifiers');
       }
+      for (const m of data.modifiers) await this.checkRecipe(m.recipe, 'modifiers');
       const group: ModifierGroup = {
         ...data,
         id: existing?.id ?? newId('grp'),
@@ -344,6 +350,7 @@ export class PosEngine implements PosApi {
             id: m.id ?? newId('mod'),
             stock: 'stock' in given ? m.stock : (prior?.stock ?? null),
             parLevel: 'parLevel' in given ? m.parLevel : (prior?.parLevel ?? 0),
+            recipe: 'recipe' in given ? m.recipe : (prior?.recipe ?? []),
           };
         }),
       };
@@ -367,6 +374,65 @@ export class PosEngine implements PosApi {
         }
       }
     });
+  }
+
+  // ---------- ingredients ----------
+
+  async getIngredients(): Promise<Ingredient[]> {
+    this.actor();
+    return (await this.repo.ingredients.all()).sort((a, b) => a.name.localeCompare(b.name));
+  }
+
+  async upsertIngredient(input: IngredientInput): Promise<Ingredient> {
+    this.require('inventory.manage');
+    const data = parse(IngredientInputSchema, input);
+    return this.repo.transaction(async () => {
+      const existing = data.id ? await this.repo.ingredients.get(data.id) : undefined;
+      if (data.id && !existing) throw new PosError('NOT_FOUND', 'Ingredient not found');
+      const given = input as Record<string, unknown>;
+      const ingredient: Ingredient = {
+        ...data,
+        id: existing?.id ?? newId('ing'),
+        // Stock changes go through deliveries and counts; an edit keeps the count.
+        stock: existing && !('stock' in given) ? existing.stock : data.stock,
+      };
+      await this.repo.ingredients.put(ingredient);
+      return ingredient;
+    });
+  }
+
+  /** Deletes an ingredient and removes it from every recipe that used it. */
+  async deleteIngredient(id: string): Promise<void> {
+    this.require('inventory.manage');
+    await this.repo.transaction(async () => {
+      if (!(await this.repo.ingredients.get(id)))
+        throw new PosError('NOT_FOUND', 'Ingredient not found');
+      await this.repo.ingredients.remove(id);
+      const keep = (r: { ingredientId: string }) => r.ingredientId !== id;
+      for (const raw of await this.repo.items.all()) {
+        const item = normalizeItem(raw);
+        if (item.recipe.some((r) => !keep(r))) {
+          await this.repo.items.put({ ...item, recipe: item.recipe.filter(keep) });
+        }
+      }
+      for (const raw of await this.repo.modifierGroups.all()) {
+        const group = normalizeGroup(raw);
+        if (group.modifiers.some((m) => m.recipe.some((r) => !keep(r)))) {
+          await this.repo.modifierGroups.put({
+            ...group,
+            modifiers: group.modifiers.map((m) => ({ ...m, recipe: m.recipe.filter(keep) })),
+          });
+        }
+      }
+    });
+  }
+
+  private async checkRecipe(recipe: { ingredientId: string }[], field: string) {
+    if (recipe.length === 0) return;
+    const known = new Set((await this.repo.ingredients.all()).map((g) => g.id));
+    if (recipe.some((r) => !known.has(r.ingredientId))) {
+      throw new PosError('VALIDATION_ERROR', 'Unknown ingredient in recipe', field);
+    }
   }
 
   // ---------- settings & staff ----------

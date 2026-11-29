@@ -6,6 +6,7 @@ import {
   type Category,
   type Collection,
   type Customer,
+  type Ingredient,
   type MenuItem,
   type ModifierGroup,
   type Order,
@@ -34,7 +35,8 @@ class SqliteCollection<T extends { id: string }> implements Collection<T> {
 
   async get(id: string) {
     const row = this.db.prepare(`SELECT json FROM ${this.table} WHERE id = ?`).get(id) as
-      Row | undefined;
+      | Row
+      | undefined;
     return row ? (JSON.parse(row.json) as T) : undefined;
   }
 
@@ -127,6 +129,7 @@ const SCHEMA = `
   CREATE INDEX IF NOT EXISTS idx_orders_status ON orders (status, fulfillment);
   CREATE TABLE IF NOT EXISTS customers (id TEXT PRIMARY KEY, json TEXT NOT NULL);
   CREATE TABLE IF NOT EXISTS stock_movements (id TEXT PRIMARY KEY, json TEXT NOT NULL);
+  CREATE TABLE IF NOT EXISTS ingredients (id TEXT PRIMARY KEY, json TEXT NOT NULL);
   CREATE TABLE IF NOT EXISTS settings (id INTEGER PRIMARY KEY CHECK (id = 1), json TEXT NOT NULL);
   CREATE TABLE IF NOT EXISTS counters (name TEXT PRIMARY KEY, value INTEGER NOT NULL);
 `;
@@ -141,6 +144,7 @@ export class SqliteRepository implements Repository {
   shifts;
   customers;
   stockMovements;
+  ingredients;
   private run = createMutex();
 
   constructor(path: string) {
@@ -156,6 +160,7 @@ export class SqliteRepository implements Repository {
     this.customers = new SqliteCollection<Customer>(this.db, 'customers');
     this.stockMovements = new SqliteCollection<StockMovement>(this.db, 'stock_movements');
     this.shifts = new SqliteCollection<Shift>(this.db, 'shifts');
+    this.ingredients = new SqliteCollection<Ingredient>(this.db, 'ingredients');
   }
 
   /** In-place upgrades for databases created by earlier versions. */
@@ -216,6 +221,9 @@ export class SqliteRepository implements Repository {
       'staff',
       'shifts',
       'orders',
+      'customers',
+      'stock_movements',
+      'ingredients',
       'settings',
       'counters',
     ]) {

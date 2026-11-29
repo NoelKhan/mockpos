@@ -69,3 +69,25 @@ describe('SQLite upgrade from v0.2', () => {
     repo.close();
   });
 });
+
+describe('SQLite repository', () => {
+  it('stores ingredients, and a reset clears every table including customers and stock movements', async () => {
+    const repo = new SqliteRepository(':memory:');
+    await repo.ingredients.put({
+      id: 'ing_milk',
+      name: 'Milk',
+      unit: 'ml',
+      stock: 500,
+      parLevel: 1000,
+    });
+    await repo.customers.put({ id: 'cus_1', name: 'Ava' } as never);
+    await repo.stockMovements.put({ id: 'stk_1' } as never);
+    expect(await repo.ingredients.get('ing_milk')).toMatchObject({ name: 'Milk', stock: 500 });
+
+    await repo.clear();
+    expect(await repo.ingredients.all()).toEqual([]);
+    expect(await repo.customers.all()).toEqual([]);
+    expect(await repo.stockMovements.all()).toEqual([]);
+    repo.close();
+  });
+});

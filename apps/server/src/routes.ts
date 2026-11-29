@@ -7,6 +7,7 @@ import {
   type CategoryInput,
   type CustomerInput,
   type Fulfillment,
+  type IngredientInput,
   type ItemInput,
   type ModifierGroupInput,
   type OrderInput,
@@ -358,6 +359,38 @@ export const routes: RouteDef[] = [
     summary: 'Stock levels, par levels and recent movements',
     tag: 'inventory',
     handler: (c) => c.engine.getInventory(),
+  },
+  {
+    method: 'GET',
+    path: '/ingredients',
+    summary: 'Ingredients used by recipes, with stock',
+    tag: 'inventory',
+    handler: (c) => c.engine.getIngredients(),
+  },
+  {
+    method: 'POST',
+    path: '/ingredients',
+    summary: 'Create an ingredient',
+    tag: 'inventory',
+    status: 201,
+    handler: (c) => c.engine.upsertIngredient(obj(c.body) as IngredientInput),
+  },
+  {
+    method: 'PUT',
+    path: '/ingredients/:id',
+    summary: 'Update an ingredient',
+    tag: 'inventory',
+    handler: (c) => c.engine.upsertIngredient(withId(c) as IngredientInput),
+  },
+  {
+    method: 'DELETE',
+    path: '/ingredients/:id',
+    summary: 'Delete an ingredient and remove it from recipes',
+    tag: 'inventory',
+    handler: async (c) => {
+      await c.engine.deleteIngredient(c.params.id!);
+      return null;
+    },
   },
   {
     method: 'POST',
