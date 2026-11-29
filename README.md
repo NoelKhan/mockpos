@@ -108,7 +108,7 @@ npm run dev:app    # Expo dev server for Expo Go
 ## Working on it like a real project
 
 - Branch per change: `feat/…`, `fix/…`; Conventional Commit messages (`feat(register): …`).
-- Every change must keep `make verify` green. CI (`.github/workflows/mockpos-ci.yml`) runs the same.
+- Every change must keep `make verify` green. CI runs the same.
 - Business rules belong in `packages/core` with a test; screens stay thin.
 - Report bugs as "what I tapped → what I expected → what happened", then fix them test-first.
 - Bump the version in the three `package.json` files, update [CHANGELOG.md](CHANGELOG.md), tag `mockpos-vX.Y.Z` to publish the image.
