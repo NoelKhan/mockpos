@@ -1,6 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
 import { Tabs } from 'expo-router';
-import { Text, View } from 'react-native';
+import { type ColorValue, Text, View } from 'react-native';
 import { can } from '@mockpos/core';
 import { ENV, ENV_LABEL } from '../../src/config/env';
 import { useLiveUpdates } from '../../src/hooks/useLiveUpdates';
@@ -57,7 +57,7 @@ export default function MainLayout() {
   const role = session?.staff.role;
   const icon =
     (name: keyof typeof Ionicons.glyphMap) =>
-    ({ color, size }: { color: string; size: number }) => (
+    ({ color, size }: { color: ColorValue; size: number }) => (
       <Ionicons name={name} color={color} size={size} />
     );
 

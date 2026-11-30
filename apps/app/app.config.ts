@@ -30,7 +30,6 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   orientation: 'default',
   icon: './assets/icon.png',
   userInterfaceStyle: 'light',
-  splash: { image: './assets/splash-icon.png', resizeMode: 'contain', backgroundColor: '#6F4E37' },
   ios: {
     supportsTablet: true,
     bundleIdentifier: id,
@@ -47,8 +46,14 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   web: { bundler: 'metro', output: 'single', favicon: './assets/favicon.png' },
   plugins: [
     'expo-router',
-    // Without options it adds nothing; listed so `expo install` doesn't stop to ask for it.
+    [
+      'expo-splash-screen',
+      { image: './assets/splash-icon.png', resizeMode: 'contain', backgroundColor: '#6F4E37' },
+    ],
+    // Without options these add nothing; listed so `expo install` doesn't stop to ask for them.
+    'expo-font',
     'expo-sharing',
+    'expo-status-bar',
     ...(allowCleartext
       ? ([['expo-build-properties', { android: { usesCleartextTraffic: true } }]] as NonNullable<
           ExpoConfig['plugins']
