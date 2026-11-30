@@ -27,12 +27,16 @@ updates:
       # minors break: move them together with `npx expo install --fix`, not one by one.
       - dependency-name: 'expo'
       - dependency-name: 'expo-*'
+      - dependency-name: '@expo/*'
       - dependency-name: 'react-native'
       - dependency-name: 'react-native-*'
       - dependency-name: '@react-native/*'
       - dependency-name: 'react'
       - dependency-name: 'react-dom'
       - dependency-name: '@types/react'
+      # Since SDK 56 the SDK also picks the app's TypeScript minor (`expo install --fix`).
+      - dependency-name: 'typescript'
+        update-types: ['version-update:semver-minor']
   - package-ecosystem: 'docker'
     directory: '/'
     schedule:

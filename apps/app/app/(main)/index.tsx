@@ -1,13 +1,12 @@
-import { Redirect, useRouter } from 'expo-router';
+import { useRouter } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, View } from 'react-native';
-import { can, type MenuItem } from '@mockpos/core';
+import { type MenuItem } from '@mockpos/core';
 import { CartPanel } from '../../src/features/register/CartPanel';
 import { ItemGrid } from '../../src/features/register/ItemGrid';
 import { ItemModal } from '../../src/features/register/ItemModal';
 import { useCatalog, useFormat, useSettings } from '../../src/hooks/queries';
 import { RAIL_WIDTH, useLayout } from '../../src/hooks/useLayout';
-import { usePos } from '../../src/services/pos';
 import { priceCart, useCart } from '../../src/state/cart';
 import { AppText } from '../../src/ui/components';
 import { QueryBoundary } from '../../src/ui/QueryBoundary';
@@ -16,7 +15,6 @@ import { colors, radius, space } from '../../src/ui/theme';
 const CART_WIDTH = 380;
 
 export default function RegisterScreen() {
-  const { session } = usePos();
   const router = useRouter();
   const { isWide, width } = useLayout();
   const { money } = useFormat();
@@ -24,9 +22,6 @@ export default function RegisterScreen() {
   const settingsQuery = useSettings();
   const cart = useCart();
   const [picked, setPicked] = useState<MenuItem | null>(null);
-
-  // Baristas don't ring up sales; send them to the bar queue.
-  if (session && !can(session.staff.role, 'sale')) return <Redirect href="/bar" />;
 
   return (
     <QueryBoundary query={catalogQuery}>

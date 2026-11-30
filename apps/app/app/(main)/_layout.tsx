@@ -58,7 +58,8 @@ export default function MainLayout() {
   const icon =
     (name: keyof typeof Ionicons.glyphMap) =>
     ({ color, size }: { color: ColorValue; size: number }) => (
-      <Ionicons name={name} color={color} size={size} />
+      // The tab colours set below are plain strings, which is all Ionicons accepts.
+      <Ionicons name={name} color={color as string} size={size} />
     );
 
   return (
@@ -82,14 +83,10 @@ export default function MainLayout() {
           sceneStyle: { backgroundColor: colors.bg },
         }}
       >
-        <Tabs.Screen
-          name="index"
-          options={{
-            title: 'Register',
-            tabBarIcon: icon('cafe'),
-            href: can(role, 'sale') ? undefined : null,
-          }}
-        />
+        {/* Baristas don't ring up sales; they start on the bar queue instead. */}
+        <Tabs.Protected guard={can(role, 'sale')} redirectTo="/bar">
+          <Tabs.Screen name="index" options={{ title: 'Register', tabBarIcon: icon('cafe') }} />
+        </Tabs.Protected>
         <Tabs.Screen name="orders" options={{ title: 'Orders', tabBarIcon: icon('receipt') }} />
         <Tabs.Screen name="bar" options={{ title: 'Bar', tabBarIcon: icon('timer') }} />
         <Tabs.Screen name="menu" options={{ title: 'Menu', tabBarIcon: icon('restaurant') }} />

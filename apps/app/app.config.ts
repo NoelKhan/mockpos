@@ -45,7 +45,9 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   },
   web: { bundler: 'metro', output: 'single', favicon: './assets/favicon.png' },
   plugins: [
-    'expo-router',
+    // One web bundle, as before SDK 58: per-route chunks made the web app and Electron shell slow to start, and an
+    // offline till can't fetch a screen's chunk it hasn't loaded yet.
+    ['expo-router', { asyncRoutes: { web: false } }],
     [
       'expo-splash-screen',
       { image: './assets/splash-icon.png', resizeMode: 'contain', backgroundColor: '#6F4E37' },
