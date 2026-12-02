@@ -14,7 +14,7 @@
   },
   "devDependencies": {
     "@types/node": "^22.20.7",
-    "tsup": "^8.5.1"
+    "tsup": "^9.0.0"
   },
   "dependencies": {
     "@fastify/cors": "^11.4.3",
