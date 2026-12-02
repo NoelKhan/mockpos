@@ -1,4 +1,4 @@
-import { Ionicons } from '@expo/vector-icons';
+import { Ionicons, type IoniconsIconName } from '@react-native-vector-icons/ionicons';
 import { Tabs } from 'expo-router';
 import { type ColorValue, Text, View } from 'react-native';
 import { can } from '@mockpos/core';
@@ -56,10 +56,9 @@ export default function MainLayout() {
   useLiveUpdates();
   const role = session?.staff.role;
   const icon =
-    (name: keyof typeof Ionicons.glyphMap) =>
+    (name: IoniconsIconName) =>
     ({ color, size }: { color: ColorValue; size: number }) => (
-      // The tab colours set below are plain strings, which is all Ionicons accepts.
-      <Ionicons name={name} color={color as string} size={size} />
+      <Ionicons name={name} color={color} size={size} />
     );
 
   return (

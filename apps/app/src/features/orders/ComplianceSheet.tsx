@@ -1,4 +1,4 @@
-import { Ionicons } from '@expo/vector-icons';
+import { Ionicons, type IoniconsIconName } from '@react-native-vector-icons/ionicons';
 import { View } from 'react-native';
 import type { ComplianceStatus } from '@mockpos/core';
 import { useCompliance } from '../../hooks/queries';
@@ -7,7 +7,7 @@ import { QueryBoundary } from '../../ui/QueryBoundary';
 import { Sheet } from '../../ui/Sheet';
 import { colors, space } from '../../ui/theme';
 
-const ICON: Record<ComplianceStatus, { name: keyof typeof Ionicons.glyphMap; color: string }> = {
+const ICON: Record<ComplianceStatus, { name: IoniconsIconName; color: string }> = {
   pass: { name: 'checkmark-circle', color: colors.success },
   fail: { name: 'close-circle', color: colors.danger },
   warn: { name: 'warning', color: colors.warning },

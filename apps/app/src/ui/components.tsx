@@ -1,4 +1,4 @@
-import { Ionicons } from '@expo/vector-icons';
+import { Ionicons, type IoniconsIconName } from '@react-native-vector-icons/ionicons';
 import * as Haptics from 'expo-haptics';
 import type { ReactNode } from 'react';
 import {
@@ -16,7 +16,7 @@ import {
 } from 'react-native';
 import { colors, font, radius, space, TOUCH, onThemeChange } from './theme';
 
-export type IconName = keyof typeof Ionicons.glyphMap;
+export type IconName = IoniconsIconName;
 
 function tap() {
   Haptics.selectionAsync().catch(() => undefined);
