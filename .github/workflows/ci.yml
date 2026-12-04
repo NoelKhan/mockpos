@@ -25,17 +25,14 @@ jobs:
           node-version: 22
           cache: npm
           cache-dependency-path: package-lock.json
-      - run: npm ci
-      - run: npm run typecheck
-      - run: npm run lint
-      - run: npm run format:check
-      - run: npm test
-      - run: npm run build
-        env:
-          CI: '1'
-          EXPO_NO_TELEMETRY: '1'
+      - run: STAGES=install bash ci/run.sh
       - run: npx playwright install --with-deps chromium
-      - run: npm run test:e2e
+      - run: STAGES=typecheck,lint,format,unit,build,e2e bash ci/run.sh
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: ci-report-verify
+          path: .ci/
       - uses: actions/upload-artifact@v7
         if: failure()
         with:
@@ -51,11 +48,9 @@ jobs:
     needs: verify
     steps:
       - uses: actions/checkout@v7
-      - uses: docker/setup-buildx-action@v4
-      - uses: docker/build-push-action@v7
+      - run: STAGES=image bash ci/run.sh
+      - uses: actions/upload-artifact@v7
+        if: always()
         with:
-          context: .
-          push: false
-          build-args: APP_ENV=preview
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+          name: ci-report-docker
+          path: .ci/

@@ -17,3 +17,6 @@ coverage/
 
 e2e/test-results/
 e2e/playwright-report/
+
+# Local CI reports (ci/run.sh)
+.ci/
