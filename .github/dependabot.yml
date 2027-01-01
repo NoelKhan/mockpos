@@ -31,6 +31,7 @@ updates:
       - dependency-name: 'react-native'
       - dependency-name: 'react-native-*'
       - dependency-name: '@react-native/*'
+      - dependency-name: '@react-native-async-storage/async-storage'
       - dependency-name: 'react'
       - dependency-name: 'react-dom'
       - dependency-name: '@types/react'
