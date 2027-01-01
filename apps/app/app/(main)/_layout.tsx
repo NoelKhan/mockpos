@@ -82,21 +82,21 @@ export default function MainLayout() {
           sceneStyle: { backgroundColor: colors.bg },
         }}
       >
-        {/* Baristas don't ring up sales; they start on the bar queue instead. */}
+        {/* Baristas don't ring up sales; they start on the bar queue instead. expo-router 58.1 warns
+            that links here are deprecated, but the route name "bar" leaves the web address at "/". */}
         <Tabs.Protected guard={can(role, 'sale')} redirectTo="/bar">
           <Tabs.Screen name="index" options={{ title: 'Register', tabBarIcon: icon('cafe') }} />
         </Tabs.Protected>
         <Tabs.Screen name="orders" options={{ title: 'Orders', tabBarIcon: icon('receipt') }} />
         <Tabs.Screen name="bar" options={{ title: 'Bar', tabBarIcon: icon('timer') }} />
         <Tabs.Screen name="menu" options={{ title: 'Menu', tabBarIcon: icon('restaurant') }} />
-        <Tabs.Screen
-          name="reports"
-          options={{
-            title: 'Reports',
-            tabBarIcon: icon('stats-chart'),
-            href: can(role, 'reports.view') ? undefined : null,
-          }}
-        />
+        {/* A guard, not `href: null`: a hidden tab can still be opened by a link. */}
+        <Tabs.Protected guard={can(role, 'reports.view')}>
+          <Tabs.Screen
+            name="reports"
+            options={{ title: 'Reports', tabBarIcon: icon('stats-chart') }}
+          />
+        </Tabs.Protected>
         <Tabs.Screen
           name="more"
           options={{ title: 'More', tabBarIcon: icon('ellipsis-horizontal') }}
