@@ -19,8 +19,11 @@ const sameTarget = (a: OutboxInput, b: OutboxInput) =>
 
 interface OutboxState {
   ops: OutboxOp[];
+  /** Goes up each time the queue is cleared, i.e. when the app moves to another server. */
+  epoch: number;
   load(): Promise<void>;
-  enqueue(op: OutboxInput): Promise<void>;
+  /** Pass the epoch the action started in, so one that fails late never reaches another server. */
+  enqueue(op: OutboxInput, epoch?: number): Promise<void>;
   /** Replays queued actions in order; stops at the first network failure. Returns how many were applied. */
   flush(api: PosApi): Promise<number>;
   clear(): Promise<void>;
@@ -34,6 +37,7 @@ let flushing = false;
 
 export const useOutbox = create<OutboxState>((set, get) => ({
   ops: [],
+  epoch: 0,
   async load() {
     const raw = await AsyncStorage.getItem(KEY).catch(() => null);
     try {
@@ -43,7 +47,8 @@ export const useOutbox = create<OutboxState>((set, get) => ({
       // Ignore a corrupt queue rather than blocking the app.
     }
   },
-  async enqueue(op) {
+  async enqueue(op, epoch = get().epoch) {
+    if (epoch !== get().epoch) return;
     // A newer tap on the same order/item supersedes the older queued one.
     const ops = [...get().ops.filter((o) => !sameTarget(o, op)), { ...op, id: newId('ob') }];
     set({ ops });
@@ -73,7 +78,7 @@ export const useOutbox = create<OutboxState>((set, get) => ({
     return applied;
   },
   async clear() {
-    set({ ops: [] });
+    set({ ops: [], epoch: get().epoch + 1 });
     await AsyncStorage.removeItem(KEY).catch(() => undefined);
   },
 }));

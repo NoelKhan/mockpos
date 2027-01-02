@@ -206,7 +206,11 @@ export class SqliteRepository implements Repository {
         this.db.exec('COMMIT');
         return result;
       } catch (err) {
-        this.db.exec('ROLLBACK');
+        try {
+          this.db.exec('ROLLBACK');
+        } catch {
+          // SQLite already rolled back by itself (e.g. disk full); the first error matters.
+        }
         throw err;
       }
     });

@@ -156,29 +156,45 @@ export function PosProvider({ children }: { children: ReactNode }) {
   const setConnection = useCallback(
     async (next: Connection) => {
       const id = ++generation.current;
-      // Everything that can fail comes first, so a failed save changes nothing.
+      // Everything that can fail comes before signing out, so a failed save changes nothing.
       const nextApi = await build(next);
       if (id !== generation.current) return;
-      await AsyncStorage.setItem(CONNECTION_KEY, JSON.stringify(next));
+      if (next.mode !== connection.mode || next.url !== connection.url) {
+        // Queued changes belong to the old server, so they must be gone before the new one is
+        // stored, in case the app is closed in between. They come back if storing it fails.
+        const waiting = useOutbox.getState().ops;
+        await useOutbox.getState().clear();
+        try {
+          await AsyncStorage.setItem(CONNECTION_KEY, JSON.stringify(next));
+        } catch (err) {
+          for (const op of waiting) await useOutbox.getState().enqueue(op);
+          throw err;
+        }
+        useCart.getState().clear();
+      } else {
+        await AsyncStorage.setItem(CONNECTION_KEY, JSON.stringify(next));
+      }
       if (id !== generation.current) return;
       await api.logout();
-      await useOutbox.getState().clear();
-      useCart.getState().clear();
       queryClient.clear();
       setSession(null);
       setConn(next);
       setApi(nextApi);
     },
-    [api, build, queryClient],
+    [api, build, connection, queryClient],
   );
 
   const resetDemo = useCallback(async () => {
     if (connection.mode !== 'local') return;
     const engine = await getLocalEngine();
-    await engine.resetDemoData({ timezone: deviceTimezone() });
-    useCart.getState().clear();
-    queryClient.clear();
-    setSession(null);
+    try {
+      await engine.resetDemoData({ timezone: deviceTimezone() });
+      setSession(null);
+    } finally {
+      // The old orders and menu are gone even when restoring the sample data fails.
+      useCart.getState().clear();
+      queryClient.clear();
+    }
   }, [connection.mode, queryClient]);
 
   const value = useMemo(

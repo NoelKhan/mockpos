@@ -57,14 +57,20 @@ class JsonCollection<T extends { id: string }> implements Collection<T> {
       } catch {
         parsed = []; // Corrupt blob: start clean instead of bricking the app.
       }
-      this.cache = new Map(parsed.map((v) => [v.id, v]));
+      // A write may have finished while this was reading; its result is newer.
+      this.cache ??= new Map(parsed.map((v) => [v.id, v]));
     }
     return this.cache;
   }
 
-  private persist(): Promise<void> {
-    const snapshot = JSON.stringify([...(this.cache?.values() ?? [])]);
-    return this.queue(() => this.store.setItem(this.key, snapshot));
+  /** Stores the change first and keeps it only if that worked, so a failed write leaves no trace. */
+  private change(apply: (next: Map<string, T>) => void): Promise<void> {
+    return this.queue(async () => {
+      const next = new Map(await this.load());
+      apply(next);
+      await this.store.setItem(this.key, JSON.stringify([...next.values()]));
+      this.cache = next;
+    });
   }
 
   private queue(job: () => Promise<void>): Promise<void> {
@@ -82,17 +88,18 @@ class JsonCollection<T extends { id: string }> implements Collection<T> {
     return v ? structuredCloneJson(v) : undefined;
   }
   async put(value: T) {
-    (await this.load()).set(value.id, structuredCloneJson(value));
-    await this.persist();
+    const copy = structuredCloneJson(value);
+    await this.change((next) => next.set(copy.id, copy));
   }
   async remove(id: string) {
-    (await this.load()).delete(id);
-    await this.persist();
+    await this.change((next) => next.delete(id));
   }
   async clear() {
-    this.cache = new Map();
     // Removing, unlike writing an empty list, also works when the device store is full.
-    await this.queue(() => this.store.removeItem(this.key));
+    await this.queue(async () => {
+      await this.store.removeItem(this.key);
+      this.cache = new Map();
+    });
   }
 }
 

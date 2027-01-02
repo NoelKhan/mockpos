@@ -62,6 +62,19 @@ describe('outbox', () => {
     expect(useOutbox.getState().ops).toHaveLength(2);
   });
 
+  it('ignores an action that failed after the queue was cleared for another server', async () => {
+    const { enqueue, clear } = useOutbox.getState();
+    const startedIn = useOutbox.getState().epoch;
+    await clear();
+    await enqueue({ type: 'availability', itemId: 'i1', available: false }, startedIn);
+    expect(useOutbox.getState().ops).toHaveLength(0);
+    await enqueue(
+      { type: 'availability', itemId: 'i1', available: false },
+      useOutbox.getState().epoch,
+    );
+    expect(useOutbox.getState().ops).toHaveLength(1);
+  });
+
   it('drops actions the server rejects (e.g. the order was voided meanwhile)', async () => {
     const api = fakeApi({
       setFulfillment: async () => {

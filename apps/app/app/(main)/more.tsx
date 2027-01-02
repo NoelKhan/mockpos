@@ -41,7 +41,7 @@ function NavCard({
 export default function MoreScreen() {
   const router = useRouter();
   const { session, connection, logout, resetDemo } = usePos();
-  const { confirm, toast } = useFeedback();
+  const { confirm, toast, toastError } = useFeedback();
   const shift = useShift();
   const role = session?.staff.role;
 
@@ -71,8 +71,12 @@ export default function MoreScreen() {
       }))
     )
       return;
-    await resetDemo();
-    toast('Demo data restored. Sign in again.', 'success');
+    try {
+      await resetDemo();
+      toast('Demo data restored. Sign in again.', 'success');
+    } catch (err) {
+      toastError(err);
+    }
   };
 
   return (

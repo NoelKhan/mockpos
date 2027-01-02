@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { addItem, openTab, signIn, uniqueName } from './helpers';
+import { addItem, openTab, signIn, ticket, uniqueName } from './helpers';
 
 test('saving the server connection while signed in goes to the sign-in screen', async ({
   page,
@@ -123,4 +123,63 @@ test('the offline demo can be set up again after the first try fails', async ({ 
   await save(page).click();
   await enterPin(page, '1234');
   await expect(page.getByRole('button', { name: /^Espresso \$/ })).toBeVisible();
+});
+
+test('saving the same connection again keeps the current order', async ({ page }) => {
+  await signIn(page, '1234');
+  await addItem(page, 'Espresso');
+  await openTab(page, /More/);
+  await page.getByText('Server connection').click();
+  await save(page).click();
+
+  await enterPin(page, '1234');
+  await expect(page.getByText('Register').first()).toBeVisible();
+  await expect(page.getByText('No items yet')).toHaveCount(0);
+});
+
+test('a demo reset that fails says so, and the demo works again after a restart', async ({
+  page,
+}) => {
+  await page.goto('/connection');
+  await chooseOffline(page);
+  await save(page).click();
+  await enterPin(page, '1234');
+  await openTab(page, /More/);
+  await failWrites(page, 'mockpos:local:items');
+  await page.getByRole('button', { name: 'Reset demo data' }).click();
+  await page.getByRole('button', { name: 'Reset', exact: true }).click();
+  await expect(page.getByText('Storage is full')).toBeVisible();
+
+  await page.reload();
+  await enterPin(page, '1234');
+  await expect(page.getByRole('button', { name: /^Espresso \$/ })).toBeVisible();
+});
+
+test('a failed save keeps changes that are waiting to sync', async ({ page, context }) => {
+  test.setTimeout(100_000);
+  const who = uniqueName('waiting');
+  await signIn(page, '1234');
+  await addItem(page, 'Espresso');
+  await page.getByPlaceholder('Name for cup').fill(who);
+  await page.getByText('Save open').click();
+  await openTab(page, /Bar/);
+  await expect(page.getByText(who)).toBeVisible();
+  await context.setOffline(true);
+  await ticket(page, who, 'Start').getByRole('button', { name: 'Start' }).click();
+  const queued = () => page.evaluate(() => localStorage.getItem('mockpos:outbox') ?? '');
+  await expect.poll(queued, { timeout: 40_000 }).toContain('fulfillment');
+
+  await openTab(page, /More/);
+  await page.getByText('Server connection').click();
+  await chooseOffline(page);
+  await failWrites(page, 'mockpos:connection');
+  await save(page).click();
+  await expect(page.getByText('Storage is full')).toBeVisible();
+  expect(await queued()).toContain('fulfillment');
+
+  // A save that works does drop them: they belong to the server being left.
+  await failWrites(page, null);
+  await save(page).click();
+  await expect(page.getByText(/Offline demo mode/)).toBeVisible();
+  expect(await queued()).not.toContain('fulfillment');
 });

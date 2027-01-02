@@ -132,13 +132,7 @@ export class PosEngine implements PosApi {
     return this.repo.transaction(async () => {
       const [staff, settings] = await Promise.all([this.repo.staff.all(), this.repo.getSettings()]);
       if (staff.length > 0 || settings) return false;
-      try {
-        await this.seed(options);
-      } catch (err) {
-        // A half-seeded store would look "not empty" next time and never get its staff.
-        await this.repo.clear().catch(() => undefined);
-        throw err;
-      }
+      await this.seed(options);
       return true;
     });
   }
@@ -154,12 +148,22 @@ export class PosEngine implements PosApi {
 
   private async seed(options: SeedOptions) {
     const data = createSeedData(options.timezone ?? this.defaultTimezone);
-    await this.repo.setSettings(data.settings);
     for (const c of data.categories) await this.repo.categories.put(c);
     for (const g of data.modifierGroups) await this.repo.modifierGroups.put(g);
     for (const i of data.items) await this.repo.items.put(i);
-    for (const s of options.staff ?? DEMO_STAFF) {
-      await this.repo.staff.put(await this.newStaff(s.name, s.role, s.pin));
+    // Staff and settings mark a store as set up, so they go last: a seed that fails before them
+    // can simply run again. The menu has fixed ids, so a second run overwrites the first.
+    const added: string[] = [];
+    try {
+      for (const s of options.staff ?? DEMO_STAFF) {
+        const staff = await this.newStaff(s.name, s.role, s.pin);
+        await this.repo.staff.put(staff);
+        added.push(staff.id);
+      }
+      await this.repo.setSettings(data.settings);
+    } catch (err) {
+      for (const id of added) await this.repo.staff.remove(id).catch(() => undefined);
+      throw err;
     }
   }
 
