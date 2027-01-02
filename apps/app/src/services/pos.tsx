@@ -142,9 +142,14 @@ export function PosProvider({ children }: { children: ReactNode }) {
 
   const login = useCallback(
     async (pin: string) => {
+      if (connection.mode === 'local') {
+        // Puts the demo staff back if an earlier reset failed halfway; otherwise does nothing.
+        const engine = await getLocalEngine();
+        await engine.seedIfEmpty({ timezone: deviceTimezone() });
+      }
       setSession(await api.login(pin));
     },
-    [api],
+    [api, connection.mode],
   );
 
   const logout = useCallback(async () => {
@@ -159,22 +164,13 @@ export function PosProvider({ children }: { children: ReactNode }) {
       // Everything that can fail comes before signing out, so a failed save changes nothing.
       const nextApi = await build(next);
       if (id !== generation.current) return;
-      if (next.mode !== connection.mode || next.url !== connection.url) {
-        // Queued changes belong to the old server, so they must be gone before the new one is
-        // stored, in case the app is closed in between. They come back if storing it fails.
-        const waiting = useOutbox.getState().ops;
-        await useOutbox.getState().clear();
-        try {
-          await AsyncStorage.setItem(CONNECTION_KEY, JSON.stringify(next));
-        } catch (err) {
-          for (const op of waiting) await useOutbox.getState().enqueue(op);
-          throw err;
-        }
-        useCart.getState().clear();
-      } else {
-        await AsyncStorage.setItem(CONNECTION_KEY, JSON.stringify(next));
-      }
+      await AsyncStorage.setItem(CONNECTION_KEY, JSON.stringify(next));
       if (id !== generation.current) return;
+      if (next.mode !== connection.mode || next.url !== connection.url) {
+        // The order and the changes waiting to sync belong to the server being left.
+        await useOutbox.getState().clear();
+        useCart.getState().clear();
+      }
       await api.logout();
       queryClient.clear();
       setSession(null);

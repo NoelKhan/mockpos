@@ -6,15 +6,17 @@ import { useLink, useOutbox } from '../services/outbox';
 
 /** Subscribes to server pushes, refreshes screens when data changes and syncs queued actions. */
 export function useLiveUpdates() {
-  const { api, session } = usePos();
+  const { api, session, connection } = usePos();
   const qc = useQueryClient();
   const setOnline = useLink((s) => s.setOnline);
   const load = useOutbox((s) => s.load);
   const flush = useOutbox((s) => s.flush);
 
+  const server = connection.mode === 'local' ? 'local' : connection.url;
+
   useEffect(() => {
-    void load();
-  }, [load]);
+    void load(server);
+  }, [load, server]);
 
   useEffect(() => {
     if (!session || !api.watchChanges) {

@@ -223,7 +223,7 @@ export function usePosMutation<A, R>(
   const qc = useQueryClient();
   const { toast, toastError } = useFeedback();
   const mutation = useMutation({
-    onMutate: () => ({ epoch: useOutbox.getState().epoch }),
+    onMutate: () => ({ server: useOutbox.getState().server }),
     mutationFn: (args: A) => {
       // Already known to be offline: queue straight away instead of waiting for request timeouts.
       if (opts.offline && !useLink.getState().online) {
@@ -237,9 +237,9 @@ export function usePosMutation<A, R>(
       opts.onSuccess?.(result);
     },
     onError: (err, args, started) => {
-      const sameServer = started?.epoch === useOutbox.getState().epoch;
+      const sameServer = started?.server === useOutbox.getState().server;
       if (opts.offline && sameServer && isPosError(err) && err.code === 'NETWORK_ERROR') {
-        void useOutbox.getState().enqueue(opts.offline.op(args), started?.epoch);
+        void useOutbox.getState().enqueue(opts.offline.op(args), started?.server);
         opts.offline.optimistic?.(qc, args);
         toast('Offline: saved and will sync when the connection is back', 'info');
         return;

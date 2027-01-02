@@ -155,6 +155,23 @@ test('a demo reset that fails says so, and the demo works again after a restart'
   await expect(page.getByRole('button', { name: /^Espresso \$/ })).toBeVisible();
 });
 
+test('a demo reset that fails is repaired at the next sign-in', async ({ page }) => {
+  await page.goto('/connection');
+  await chooseOffline(page);
+  await save(page).click();
+  await enterPin(page, '1234');
+  await openTab(page, /More/);
+  await failWrites(page, 'mockpos:local:items');
+  await page.getByRole('button', { name: 'Reset demo data' }).click();
+  await page.getByRole('button', { name: 'Reset', exact: true }).click();
+  await expect(page.getByText('Storage is full')).toBeVisible();
+  await failWrites(page, null);
+  await page.getByRole('button', { name: 'Lock and sign out' }).last().click();
+
+  await enterPin(page, '1234');
+  await expect(page.getByRole('button', { name: /^Espresso \$/ })).toBeVisible();
+});
+
 test('a failed save keeps changes that are waiting to sync', async ({ page, context }) => {
   test.setTimeout(100_000);
   const who = uniqueName('waiting');

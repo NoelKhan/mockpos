@@ -7,7 +7,8 @@ export type OutboxInput =
   | { type: 'fulfillment'; orderId: string; to: Fulfillment }
   | { type: 'availability'; itemId: string; available: boolean };
 
-export type OutboxOp = OutboxInput & { id: string };
+/** `server` is missing on changes queued by older versions, which only ever kept one server's. */
+export type OutboxOp = OutboxInput & { id: string; server?: string };
 
 const KEY = 'mockpos:outbox';
 
@@ -19,11 +20,11 @@ const sameTarget = (a: OutboxInput, b: OutboxInput) =>
 
 interface OutboxState {
   ops: OutboxOp[];
-  /** Goes up each time the queue is cleared, i.e. when the app moves to another server. */
-  epoch: number;
-  load(): Promise<void>;
-  /** Pass the epoch the action started in, so one that fails late never reaches another server. */
-  enqueue(op: OutboxInput, epoch?: number): Promise<void>;
+  /** The server the queue is for. Changes made on any other server are never kept or sent. */
+  server: string;
+  load(server: string): Promise<void>;
+  /** Pass the server the action was meant for, so one that fails late never reaches another. */
+  enqueue(op: OutboxInput, server?: string): Promise<void>;
   /** Replays queued actions in order; stops at the first network failure. Returns how many were applied. */
   flush(api: PosApi): Promise<number>;
   clear(): Promise<void>;
@@ -37,20 +38,25 @@ let flushing = false;
 
 export const useOutbox = create<OutboxState>((set, get) => ({
   ops: [],
-  epoch: 0,
-  async load() {
+  server: '',
+  async load(server) {
+    const mine = (ops: OutboxOp[]) => ops.filter((o) => (o.server ?? server) === server);
+    set({ server, ops: mine(get().ops) });
     const raw = await AsyncStorage.getItem(KEY).catch(() => null);
     try {
       const ops = raw ? (JSON.parse(raw) as OutboxOp[]) : [];
-      if (ops.length > 0) set({ ops });
+      if (get().ops.length === 0 && get().server === server) set({ ops: mine(ops) });
     } catch {
       // Ignore a corrupt queue rather than blocking the app.
     }
   },
-  async enqueue(op, epoch = get().epoch) {
-    if (epoch !== get().epoch) return;
+  async enqueue(op, server = get().server) {
+    if (server !== get().server) return;
     // A newer tap on the same order/item supersedes the older queued one.
-    const ops = [...get().ops.filter((o) => !sameTarget(o, op)), { ...op, id: newId('ob') }];
+    const ops = [
+      ...get().ops.filter((o) => !sameTarget(o, op)),
+      { ...op, id: newId('ob'), server },
+    ];
     set({ ops });
     await persist(ops);
   },
@@ -65,7 +71,8 @@ export const useOutbox = create<OutboxState>((set, get) => ({
           else await api.setItemAvailability(op.itemId, op.available);
         } catch (err) {
           // Still offline: keep the rest. Any other error (e.g. order voided meanwhile) drops the op.
-          if (isPosError(err) && err.code === 'NETWORK_ERROR') break;
+          // The same goes for a sign-out halfway; they are sent after the next sign-in.
+          if (isPosError(err) && ['NETWORK_ERROR', 'UNAUTHORIZED'].includes(err.code)) break;
         }
         const ops = get().ops.filter((o) => o.id !== op.id);
         set({ ops });
@@ -78,7 +85,7 @@ export const useOutbox = create<OutboxState>((set, get) => ({
     return applied;
   },
   async clear() {
-    set({ ops: [], epoch: get().epoch + 1 });
+    set({ ops: [] });
     await AsyncStorage.removeItem(KEY).catch(() => undefined);
   },
 }));

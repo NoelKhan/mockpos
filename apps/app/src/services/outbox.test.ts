@@ -62,16 +62,31 @@ describe('outbox', () => {
     expect(useOutbox.getState().ops).toHaveLength(2);
   });
 
-  it('ignores an action that failed after the queue was cleared for another server', async () => {
-    const { enqueue, clear } = useOutbox.getState();
-    const startedIn = useOutbox.getState().epoch;
-    await clear();
-    await enqueue({ type: 'availability', itemId: 'i1', available: false }, startedIn);
+  it('never restores or accepts changes that belong to another server', async () => {
+    const op = { type: 'availability', itemId: 'i1', available: false } as const;
+    await useOutbox.getState().load('http://a');
+    await useOutbox.getState().enqueue(op);
+    useOutbox.setState({ ops: [] }); // the app restarts: only the stored queue is left
+
+    await useOutbox.getState().load('http://b');
     expect(useOutbox.getState().ops).toHaveLength(0);
-    await enqueue(
-      { type: 'availability', itemId: 'i1', available: false },
-      useOutbox.getState().epoch,
-    );
+    // A request sent to the old server that only now gives up.
+    await useOutbox.getState().enqueue(op, 'http://a');
+    expect(useOutbox.getState().ops).toHaveLength(0);
+
+    await useOutbox.getState().load('http://a');
+    expect(useOutbox.getState().ops).toHaveLength(1);
+  });
+
+  it('keeps the queue when signing out interrupts a replay', async () => {
+    const api = fakeApi({
+      setFulfillment: async () => {
+        throw new PosError('UNAUTHORIZED', 'Sign in first');
+      },
+    });
+    const { enqueue, flush } = useOutbox.getState();
+    await enqueue({ type: 'fulfillment', orderId: 'o1', to: 'ready' });
+    expect(await flush(api)).toBe(0);
     expect(useOutbox.getState().ops).toHaveLength(1);
   });
 
