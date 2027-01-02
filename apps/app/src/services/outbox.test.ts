@@ -88,6 +88,10 @@ describe('outbox', () => {
     useOutbox.setState({ ops: [] }); // the app restarts
     await useOutbox.getState().load('http://b');
     expect(useOutbox.getState().ops).toHaveLength(0);
+
+    // Still waiting for the server it was made on.
+    await useOutbox.getState().load('http://a');
+    expect(useOutbox.getState().ops).toMatchObject([{ id: 'ob1', server: 'http://a' }]);
   });
 
   it('keeps the queue when signing out interrupts a replay', async () => {
