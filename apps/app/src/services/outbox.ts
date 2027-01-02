@@ -45,7 +45,12 @@ export const useOutbox = create<OutboxState>((set, get) => ({
     const raw = await AsyncStorage.getItem(KEY).catch(() => null);
     try {
       const ops = raw ? (JSON.parse(raw) as OutboxOp[]) : [];
-      if (get().ops.length === 0 && get().server === server) set({ ops: mine(ops) });
+      if (get().ops.length === 0 && get().server === server) {
+        const kept = mine(ops).map((o) => ({ ...o, server }));
+        set({ ops: kept });
+        // Save the label too, so an older version's changes cannot be taken for another server's.
+        if (ops.some((o) => !o.server)) await persist(kept);
+      }
     } catch {
       // Ignore a corrupt queue rather than blocking the app.
     }

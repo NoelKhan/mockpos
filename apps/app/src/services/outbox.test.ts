@@ -1,3 +1,4 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { PosError, type PosApi } from '@mockpos/core';
 import { useOutbox } from './outbox';
@@ -76,6 +77,17 @@ describe('outbox', () => {
 
     await useOutbox.getState().load('http://a');
     expect(useOutbox.getState().ops).toHaveLength(1);
+  });
+
+  it('labels changes queued by an older version with the server they are first loaded on', async () => {
+    const old = { id: 'ob1', type: 'availability', itemId: 'i1', available: false };
+    await AsyncStorage.setItem('mockpos:outbox', JSON.stringify([old]));
+    await useOutbox.getState().load('http://a');
+    expect(useOutbox.getState().ops).toHaveLength(1);
+
+    useOutbox.setState({ ops: [] }); // the app restarts
+    await useOutbox.getState().load('http://b');
+    expect(useOutbox.getState().ops).toHaveLength(0);
   });
 
   it('keeps the queue when signing out interrupts a replay', async () => {
