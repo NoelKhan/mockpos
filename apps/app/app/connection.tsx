@@ -16,11 +16,12 @@ function normalizeUrl(raw: string): string {
 export default function ConnectionScreen() {
   const router = useRouter();
   const { connection, session, setConnection } = usePos();
-  const { toast } = useFeedback();
+  const { toast, toastError } = useFeedback();
   const [mode, setMode] = useState<Mode>(connection.mode);
   const [url, setUrl] = useState(connection.url);
   const [testing, setTesting] = useState(false);
   const [result, setResult] = useState<{ ok: boolean; text: string } | null>(null);
+  const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
 
   // Saving signs out, which removes the screens below this one, so there may be nothing to go back
@@ -46,9 +47,16 @@ export default function ConnectionScreen() {
   };
 
   const save = async () => {
-    await setConnection({ mode, url: mode === 'remote' ? target : '' });
-    toast(mode === 'local' ? 'Using offline demo mode' : 'Server connection saved', 'success');
-    setSaved(true);
+    setSaving(true);
+    try {
+      await setConnection({ mode, url: mode === 'remote' ? target : '' });
+      toast(mode === 'local' ? 'Using offline demo mode' : 'Server connection saved', 'success');
+      setSaved(true);
+    } catch (err) {
+      toastError(err);
+    } finally {
+      setSaving(false);
+    }
   };
 
   return (
@@ -116,7 +124,13 @@ export default function ConnectionScreen() {
         </Card>
       ) : null}
 
-      <Button title="Save connection" size="lg" disabled={!canSave} onPress={save} />
+      <Button
+        title="Save connection"
+        size="lg"
+        disabled={!canSave}
+        loading={saving}
+        onPress={save}
+      />
       <AppText variant="caption" align="center">
         Saving signs everyone out of this device.
       </AppText>

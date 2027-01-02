@@ -132,7 +132,13 @@ export class PosEngine implements PosApi {
     return this.repo.transaction(async () => {
       const [staff, settings] = await Promise.all([this.repo.staff.all(), this.repo.getSettings()]);
       if (staff.length > 0 || settings) return false;
-      await this.seed(options);
+      try {
+        await this.seed(options);
+      } catch (err) {
+        // A half-seeded store would look "not empty" next time and never get its staff.
+        await this.repo.clear().catch(() => undefined);
+        throw err;
+      }
       return true;
     });
   }

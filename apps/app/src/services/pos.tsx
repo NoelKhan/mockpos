@@ -19,6 +19,7 @@ import {
   type Session,
 } from '@mockpos/core';
 import { ENV } from '../config/env';
+import { useCart } from '../state/cart';
 import { useOutbox } from './outbox';
 
 export type Mode = 'local' | 'remote';
@@ -29,7 +30,7 @@ export interface Connection {
 
 const CONNECTION_KEY = 'mockpos:connection';
 
-let localEngine: PosEngine | null = null;
+let localEngine: Promise<PosEngine> | null = null;
 
 function deviceTimezone(): string {
   try {
@@ -39,14 +40,21 @@ function deviceTimezone(): string {
   }
 }
 
-async function getLocalEngine(): Promise<PosEngine> {
-  if (!localEngine) {
-    localEngine = new PosEngine({
-      repo: new JsonStoreRepository(AsyncStorage, 'mockpos:local'),
-      defaultTimezone: deviceTimezone(),
-    });
-    await localEngine.seedIfEmpty({ timezone: deviceTimezone() });
-  }
+async function openLocalEngine(): Promise<PosEngine> {
+  const engine = new PosEngine({
+    repo: new JsonStoreRepository(AsyncStorage, 'mockpos:local'),
+    defaultTimezone: deviceTimezone(),
+  });
+  await engine.seedIfEmpty({ timezone: deviceTimezone() });
+  return engine;
+}
+
+/** One engine per app run; a failed start is forgotten so the next call tries again. */
+function getLocalEngine(): Promise<PosEngine> {
+  localEngine ??= openLocalEngine().catch((err: unknown) => {
+    localEngine = null;
+    throw err;
+  });
   return localEngine;
 }
 
@@ -148,11 +156,14 @@ export function PosProvider({ children }: { children: ReactNode }) {
   const setConnection = useCallback(
     async (next: Connection) => {
       const id = ++generation.current;
-      await api.logout();
-      await useOutbox.getState().clear();
+      // Everything that can fail comes first, so a failed save changes nothing.
       const nextApi = await build(next);
+      if (id !== generation.current) return;
       await AsyncStorage.setItem(CONNECTION_KEY, JSON.stringify(next));
       if (id !== generation.current) return;
+      await api.logout();
+      await useOutbox.getState().clear();
+      useCart.getState().clear();
       queryClient.clear();
       setSession(null);
       setConn(next);
@@ -165,6 +176,7 @@ export function PosProvider({ children }: { children: ReactNode }) {
     if (connection.mode !== 'local') return;
     const engine = await getLocalEngine();
     await engine.resetDemoData({ timezone: deviceTimezone() });
+    useCart.getState().clear();
     queryClient.clear();
     setSession(null);
   }, [connection.mode, queryClient]);

@@ -64,8 +64,14 @@ class JsonCollection<T extends { id: string }> implements Collection<T> {
 
   private persist(): Promise<void> {
     const snapshot = JSON.stringify([...(this.cache?.values() ?? [])]);
-    this.writing = this.writing.then(() => this.store.setItem(this.key, snapshot));
-    return this.writing;
+    return this.queue(() => this.store.setItem(this.key, snapshot));
+  }
+
+  private queue(job: () => Promise<void>): Promise<void> {
+    const write = this.writing.then(job);
+    // The caller hears about a failed write; the queue moves on so later writes still happen.
+    this.writing = write.catch(() => undefined);
+    return write;
   }
 
   async all() {
@@ -85,7 +91,8 @@ class JsonCollection<T extends { id: string }> implements Collection<T> {
   }
   async clear() {
     this.cache = new Map();
-    await this.persist();
+    // Removing, unlike writing an empty list, also works when the device store is full.
+    await this.queue(() => this.store.removeItem(this.key));
   }
 }
 
