@@ -1,5 +1,5 @@
 import { useRouter } from 'expo-router';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Platform, ScrollView, View } from 'react-native';
 import { HttpPosApi } from '@mockpos/core';
 import { usePos, type Mode } from '../src/services/pos';
@@ -15,12 +15,19 @@ function normalizeUrl(raw: string): string {
 
 export default function ConnectionScreen() {
   const router = useRouter();
-  const { connection, setConnection } = usePos();
+  const { connection, session, setConnection } = usePos();
   const { toast } = useFeedback();
   const [mode, setMode] = useState<Mode>(connection.mode);
   const [url, setUrl] = useState(connection.url);
   const [testing, setTesting] = useState(false);
   const [result, setResult] = useState<{ ok: boolean; text: string } | null>(null);
+  const [saved, setSaved] = useState(false);
+
+  // Saving signs out, which removes the screens below this one, so there may be nothing to go back
+  // to. The sign-in screen only exists once the session is gone, hence the wait for it.
+  useEffect(() => {
+    if (saved && !session) router.dismissTo('/login');
+  }, [saved, session, router]);
 
   const target = normalizeUrl(url);
   const canSave = mode === 'local' || target.length > 0;
@@ -41,7 +48,7 @@ export default function ConnectionScreen() {
   const save = async () => {
     await setConnection({ mode, url: mode === 'remote' ? target : '' });
     toast(mode === 'local' ? 'Using offline demo mode' : 'Server connection saved', 'success');
-    if (router.canGoBack()) router.back();
+    setSaved(true);
   };
 
   return (
